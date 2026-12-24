@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Siege sensitivity finder</title>
+<meta name="description" content="Plug in a controller, play short aim drills, and get the Rainbow Six Siege sensitivity you actually aim best at.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffd60a'/%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' stroke='%23131517' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css"></head><body>
+
+<main id="setup">
+  <section class="top"><div class="wrap two">
+    <div>
+      <h1>Siege sensitivity finder</h1>
+      <p class="lead">Play short aim drills with your controller. The sensitivity keeps changing without telling you, and your scores show which one you aim best at.</p>
+      <p id="pad" class="status" role="status">No controller found. Plug it in or pair it, then press any button.</p>
+      <div class="row"><button id="go-full" class="main" disabled>Start full test <small>about 8 min</small></button>
+      <button id="go-quick" disabled>Quick test <small>about 4 min</small></button>
+      <button id="go-range" disabled>Free range</button></div>
+      <p id="calnote" class="note"></p>
+    </div>
+    <figure><canvas id="plot" width="640" height="640" role="img" aria-label="Live position of your right stick"></canvas>
+      <figcaption id="plotcap">Right stick. The dark centre is your deadzone.</figcaption></figure>
+  </div></section>
+
+  <section id="results" class="wrap" hidden></section>
+
+  <section class="wrap">
+    <h2>Your settings in Siege now</h2>
+    <p>Copy these from Options, Controls. If a value isn't in your menu, leave it alone.</p>
+    <div class="fields">
+      <label>Horizontal <input id="h" type="number" min="1" max="100" value="50"></label>
+      <label>Vertical <input id="v" type="number" min="1" max="100" value="50"></label>
+      <label>ADS 1x <input id="ads1" type="number" min="1" max="200" value="50"></label>
+      <label>ADS 2.5x <input id="ads25" type="number" min="1" max="200" value="50"></label>
+      <label>Right deadzone, % <input id="dead" type="number" min="0" max="50" value="10"></label>
+      <label>Vertical FOV <input id="fov" type="number" min="60" max="90" value="60"></label>
+      <label>Stick response <select id="exp"><option value="1">Linear</option><option value="1.6" selected>Slow near centre</option><option value="2.2">Very slow near centre</option></select></label>
+    </div>
+    <p class="note">Only one ADS slider? Put the same number in both. Consoles use a vertical FOV of 60. For stick response, use Free range and pick what feels closest to the game.</p>
+    <div class="row"><button id="drift" disabled>Check stick drift</button><button id="remap" disabled>Wrong stick or trigger? Remap</button><span id="padmsg" role="status"></span></div>
+  </section>
+
+  <section class="band"><div class="wrap">
+    <h2>Match the site to your game</h2>
+    <p>Ubisoft doesn't publish how fast each slider value turns, so time it once. In Siege, stand still and hold the right stick fully right. When a landmark crosses your crosshair, press <b>Space</b> here. Press it again after the number of full turns shown.</p>
+    <div id="cal"></div>
+    <p class="note">Only the first row is needed for real numbers. The rest make them more accurate. If one person can't do both, film the screen and type the seconds in. Set Horizontal to your current value for the ADS rows.</p>
+  </div></section>
+
+  <footer class="wrap"><p>Everything stays in this browser. Use Copy link on a result to open it on another computer. This is a fan-made tool, not affiliated with Ubisoft. It has no aim assist or recoil, so confirm the result in the Siege shooting range.</p></footer>
+</main>
+
+<div id="game" hidden>
+  <canvas id="view"></canvas><div id="scope"></div><div id="cross"></div><div id="flash"></div>
+  <div id="hud"><span id="hud-l"></span><span id="hud-r"></span><i id="bar"></i></div>
+  <div id="card" role="dialog" aria-modal="true" aria-labelledby="card-t"><h2 id="card-t"></h2><p id="card-p"></p><div class="row"><button id="card-ok" class="main"></button><button id="card-quit">Quit test</button></div></div>
+</div>
+<script type="module" src="app.js"></script></body></html>
