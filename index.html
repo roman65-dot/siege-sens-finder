@@ -11,10 +11,10 @@
   <section class="top"><div class="wrap two">
     <div>
       <h1>Siege sensitivity finder</h1>
-      <p class="lead">Play short aim drills with your controller. The sensitivity keeps changing without telling you, and your scores show which one you aim best at.</p>
+      <p class="lead">Play short aim drills with your controller. The sensitivity keeps changing without telling you, and your scores show which one you aim best at. Every test you play adds to the answer.</p>
       <p id="pad" class="status" role="status">No controller found. Plug it in or pair it, then press any button.</p>
-      <div class="row"><button id="go-full" class="main" disabled>Start full test <small>about 8 min</small></button>
-      <button id="go-quick" disabled>Quick test <small>about 4 min</small></button>
+      <div class="row"><button id="go-full" class="main" disabled>Start full test <small>about 9 min</small></button>
+      <button id="go-quick" disabled>Quick test <small>about 5 min</small></button>
       <button id="go-range" disabled>Free range</button></div>
       <p id="calnote" class="note"></p>
     </div>
@@ -35,19 +35,37 @@
       <label>Right deadzone, % <input id="dead" type="number" min="0" max="50" value="10"></label>
       <label>Vertical FOV <input id="fov" type="number" min="60" max="90" value="60"></label>
       <label>Stick response <select id="exp"><option value="1">Linear</option><option value="1.6" selected>Slow near centre</option><option value="2.2">Very slow near centre</option></select></label>
+      <label>Playstyle <select id="style"><option value="balanced">Balanced</option><option value="entry">Entry</option><option value="anchor">Anchor</option></select></label>
     </div>
-    <p class="note">Only one ADS slider? Put the same number in both. Consoles use a vertical FOV of 60. For stick response, use Free range and pick what feels closest to the game.</p>
+    <p class="note">Only one ADS slider? Put the same number in both. Consoles use a vertical FOV of 60. A clip can't show how far you pushed the stick, so stick response is the one thing you match by feel: use Free range and pick what's closest to the game.</p>
     <div class="row"><button id="drift" disabled>Check stick drift</button><button id="remap" disabled>Wrong stick or trigger? Remap</button><span id="padmsg" role="status"></span></div>
   </section>
 
-  <section class="band"><div class="wrap">
+  <section class="band" id="match"><div class="wrap">
     <h2>Match the site to your game</h2>
-    <p>Ubisoft doesn't publish how fast each slider value turns, so time it once. In Siege, stand still and hold the right stick fully right. When a landmark crosses your crosshair, press <b>Space</b> here. Press it again after the number of full turns shown.</p>
-    <div id="cal"></div>
-    <p class="note">Only the first row is needed for real numbers. The rest make them more accurate. If one person can't do both, film the screen and type the seconds in. Set Horizontal to your current value for the ADS rows.</p>
+    <p>Ubisoft doesn't publish how fast Siege turns on a controller, so the site reads it from a short clip of your own game. The clip stays on this computer. It isn't uploaded.</p>
+    <div id="know"></div>
+    <h3>Record the clip</h3>
+    <ol>
+      <li>Open the shooting range alone. Stand still where the view is different in every direction, and look level, not up or down.</li>
+      <li>Start recording at 60 frames a second if you can. Wait two seconds without touching the stick.</li>
+      <li><b>Turn:</b> snap the right stick fully right and hold it for two full turns or more. Let go and wait two seconds.</li>
+      <li><b>Look up:</b> look straight down at the floor and wait two seconds. Snap the stick fully up, hold until the view stops, and wait again.</li>
+      <li><b>Aim:</b> hold aim with a 1x sight, wait two seconds, then turn right for two full turns. Do the same with a 2.5x scope. These can be separate clips.</li>
+      <li>Stop recording, get the clip onto this computer and choose it here.</li>
+    </ol>
+    <p class="note">Any console capture, PC recording or steady phone video of the screen works, up to 2 and a half minutes. Don't move, shoot or change sights during a turn. MP4 is the safest format.</p>
+    <div class="row"><label class="file">Choose a clip <input id="clip" type="file" accept="video/*"></label><button id="clip-stop" hidden>Cancel</button><span id="clipmsg" role="status"></span></div>
+    <video id="clipvideo" hidden></video>
+    <div id="moves"></div>
+    <details id="hand"><summary>No clip? Time it by hand</summary>
+      <p>In Siege, stand still and hold the right stick fully right. When a landmark crosses your crosshair, press <b>Space</b> here. Press it again after the number of full turns shown.</p>
+      <div id="cal"></div>
+      <p class="note">This gives turn speed only. Vertical and the speed-up need a clip. Set Horizontal to your current value for the aiming rows.</p>
+    </details>
   </div></section>
 
-  <footer class="wrap"><p>Everything stays in this browser. Use Copy link on a result to open it on another computer. This is a fan-made tool, not affiliated with Ubisoft. It has no aim assist or recoil, so confirm the result in the Siege shooting range.</p></footer>
+  <footer class="wrap"><p>Everything stays in this browser. Use Copy link on a result to carry your tests to another computer. This is a fan-made tool, not affiliated with Ubisoft. It has no aim assist, and the recoil is made up rather than copied from a real gun, so confirm the result in the Siege shooting range.</p></footer>
 </main>
 
 <div id="game" hidden>

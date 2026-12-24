@@ -1,5 +1,5 @@
 // The aim test itself. No drawing and no DOM, so it can be run by tests.
-import { clamp, mean, rng, findPeak, shape } from './fit.js';
+import { clamp, mean, rng, findPeak, shape, rampAt, feelOf, KINDS } from './fit.js';
 
 const OFF5 = [-.85, -.42, 0, .42, .85], OFF3 = [-.55, 0, .55], FINE = [-.3, 0, .3];
 const D = Math.PI / 180;
@@ -9,11 +9,15 @@ export function angleTo(cam, t) { // true angle between aim and target, degrees
 }
 
 export const PHASES = {
-  h: { title: 'Horizontal', how: 'Snap to each red head and fire. Hip fire, headshots only.', mags: [18, 30, 42, 55, 68], warm: 35, r: 2.1 },
-  v: { title: 'Vertical', how: 'Same drill, but heads appear above and below you.', mags: [9, 13, 17, 21], warm: 14, r: 2.1 },
-  ads1: { title: 'ADS 1x', how: 'Small corrections onto each head, then stay on the moving one. No need to fire while tracking.', mags: [3, 5, 8], warm: 5, r: 1, track: { time: 5, speed: 13, r: 1.7 } },
-  ads25: { title: 'ADS 2.5x', how: 'The same through a 2.5x scope.', mags: [1.6, 2.8, 4.2], warm: 2.8, r: .5, track: { time: 5, speed: 5.5, r: .8 } }
+  h: { title: 'Horizontal', how: 'Snap to each red head and fire. Hip fire, headshots only.', mags: [18, 30, 42, 55, 68], far: 40, warm: 35, r: 2.1 },
+  v: { title: 'Vertical', how: 'The same with heads above and below you. Then the 1x sight comes up: hold fire and pull down to keep the spray on the head.', mags: [9, 13, 17, 21], far: 15, warm: 14, r: 2.1, spray: true },
+  ads1: { title: 'ADS 1x', how: 'Small corrections onto each head, then stay on the moving one without firing. Last, hold fire and control the spray.', mags: [3, 5, 8], far: 6, spray: true, warm: 5, r: 1, track: { time: 5, speed: 13, r: 1.7 } },
+  ads25: { title: 'ADS 2.5x', how: 'The same through a 2.5x scope, without the spray.', mags: [1.6, 2.8, 4.2], far: 3.5, warm: 2.8, r: .5, track: { time: 5, speed: 5.5, r: .8 } }
 };
+
+// Spray: a made-up automatic rifle, not a real Siege gun. Ubisoft says recoil comes in stages but gives no figures,
+// so these are guesses: a first kick, a steady climb, then more sideways pull. Degrees per shot; the pull changes every time so it can't be learned.
+export const GUN = { gap: .075, time: 2.2, first: 1.1, climb: .36, side: .1, late: .24, after: 12, r: 1.3 };
 
 function mirrored(list, r) { // each value played twice, second half reversed: cancels warm-up effects
   const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
@@ -22,16 +26,16 @@ function mirrored(list, r) { // each value played twice, second half reversed: c
 
 export class Sim {
   // mode: 'full' | 'quick' | 'check' | 'range'
-  constructor({ mode, scale, current, best, stick, seed = Date.now(), on = () => {} }) {
+  constructor({ mode, scale, current, best, stick, centre = {}, seed = Date.now(), on = () => {} }) {
     Object.assign(this, { mode, scale, stick, on, current, best });
     this.r = rng(seed);
     this.cam = { yaw: 0, pitch: 0 };
     this.target = null; this.time = 0; this.state = 'ready'; this.fireWas = true;
     this.found = {}; this.obs = {}; this.done = 0;
-    this.speed = { h: scale.hip(current.h), v: scale.hip(current.v) };
+    this.speed = { h: scale.hip(current.h), v: scale.vert(current.v) }; this.held = 0; this.dir = [0, 0];
     this.start = {
-      h: scale.hip(current.h), v: scale.hip(current.v),
-      ads1: scale.ads('ads1', current.h, current.ads1), ads25: scale.ads('ads25', current.h, current.ads25)
+      h: scale.hip(current.h), v: scale.vert(current.v),
+      ads1: scale.ads('ads1', current.h, current.ads1), ads25: scale.ads('ads25', current.h, current.ads25), ...centre // earlier tests say where to look
     };
     this.order = mode === 'full' ? ['h', 'v', 'ads1', 'ads25'] : mode === 'quick' ? ['h', 'v', 'ads1'] : ['h'];
     this.total = mode === 'full' ? 16 + 10 + 16 + 10 : mode === 'quick' ? 10 + 6 + 10 : mode === 'check' ? 8 : 0;
@@ -40,6 +44,7 @@ export class Sim {
     else this.nextPhase();
   }
   get cfg() { return PHASES[this.phase]; }
+  get view() { return this.target?.spray ? 'ads1' : this.phase; } // which sight is up
   get progress() { return this.total ? this.done / this.total : 0; }
 
   // --- plan ---
@@ -56,15 +61,16 @@ export class Sim {
     this.state = 'ready'; this.on('phase', this.phase);
   }
   limit(v) { // only test speeds the in-game slider can reach
-    if (this.phase === 'h' || this.phase === 'v') return clamp(v, this.scale.hip(1), this.scale.hip(100));
+    if (this.phase === 'h') return clamp(v, this.scale.hip(1), this.scale.hip(100));
+    if (this.phase === 'v') return clamp(v, this.scale.vert(1), this.scale.vert(100));
     const h = this.slider('h');
     return clamp(v, this.scale.ads(this.phase, h, 1), this.scale.ads(this.phase, h, 200));
   }
-  slider(axis) { const f = this.found[axis]; return f ? clamp(Math.round(this.scale.toHip(f.speed)), 1, 100) : this.current[axis]; }
+  slider(axis) { const f = this.found[axis]; return f ? clamp(Math.round(axis === 'v' ? this.scale.toVert(f.speed) : this.scale.toHip(f.speed)), 1, 100) : this.current[axis]; }
   begin() { if (this.state === 'ready') this.nextBlock(); }
   restartBlock() { // after a pause: replay the interrupted block from the start
     if (this.mode === 'range' || this.state === 'ready' || this.state === 'over') return;
-    if (this.target?.track) this.obs[this.phase].pop(); // its flick half was already scored
+    this.obs[this.phase].length = this.block.from; // drop what this round had already scored
     this.queue.unshift(this.block.value); this.nextBlock();
   }
   nextBlock() {
@@ -78,12 +84,12 @@ export class Sim {
     }
     const value = this.queue.shift(), p = this.phase;
     this.value = value;
-    if (this.mode === 'check') { const s = value ? this.best : this.current; this.speed = { h: this.scale.hip(s.h), v: this.scale.hip(s.v) }; }
+    if (this.mode === 'check') { const s = value ? this.best : this.current; this.speed = { h: this.scale.hip(s.h), v: this.scale.vert(s.v) }; }
     else if (p === 'h') this.speed = { h: value, v: Math.min(value, this.start.v * value / this.start.h) };
     else if (p === 'v') this.speed = { h: this.scale.hip(this.slider('h')), v: value };
-    else { const h = this.scale.hip(this.slider('h')), v = this.scale.hip(this.slider('v')); this.speed = { h: value, v: value * v / h }; }
+    else { const h = this.scale.hip(this.slider('h')), v = this.scale.vert(this.slider('v')); this.speed = { h: value, v: value * v / h }; }
     const mags = [...this.cfg.mags]; for (let i = mags.length - 1; i > 0; i--) { const j = Math.floor(this.r() * (i + 1)); [mags[i], mags[j]] = [mags[j], mags[i]]; }
-    this.block = { value, mags: [this.cfg.warm, ...mags], i: 0, bits: 0, time: 0, over: 0, hits: 0, shots: 0 };
+    this.block = { value, mags: [this.cfg.warm, ...mags], i: 0, over: 0, from: this.obs[p]?.length || 0, sum: {} };
     this.target = null; this.state = 'gap'; this.wait = .8; this.on('block');
   }
   finish() {
@@ -91,23 +97,8 @@ export class Sim {
     this.on('over', this.mode === 'check' ? this.checkResult() : this.result());
   }
   result() {
-    const f = this.found, s = this.scale, h = this.slider('h'), v = this.slider('v');
-    const range = (a, b, fn, max) => [a, b].map(x => clamp(Math.round(fn(x)), 1, max));
-    const out = { mode: this.mode, calibrated: s.calibrated, timed: s.timed, current: this.current, best: { ...this.current, h, v }, detail: {} };
-    for (const p of this.order) {
-      const ads = p.startsWith('ads'), fn = ads ? x => s.toAds(p, h, x) : s.toHip, max = ads ? 200 : 100, raw = fn(f[p].speed);
-      if (ads) out.best[p] = clamp(Math.round(raw), 1, max);
-      const [lo, hi] = range(f[p].low, f[p].high, fn, max);
-      const over = this.obs[p].filter(o => o.over != null), mid = f[p].speed;
-      out.detail[p] = {
-        lo, hi, confidence: f[p].confidence, edge: f[p].edge, limit: raw > max ? 'max' : raw < 1 ? 'min' : null, speed: Math.round(mid),
-        points: f[p].points.map(q => ({ s: fn(q.speed), y: q.y })), curve: f[p].curve.map(q => ({ s: fn(q.speed), y: q.y })),
-        overFast: mean(over.filter(o => o.speed > mid * 1.2).map(o => o.over)), overNear: mean(over.filter(o => o.speed <= mid * 1.2 && o.speed >= mid / 1.2).map(o => o.over))
-      };
-    }
-    // Not tested in quick mode: hold the same 2.5x turn speed after the hip-fire change.
-    if (!f.ads25) out.best.ads25 = clamp(Math.round(s.toAds('ads25', h, this.start.ads25)), 1, 200);
-    return out;
+    const obs = {}; for (const p of this.order) obs[p] = this.obs[p].map(o => [+o.speed.toFixed(1), +o.y.toFixed(3), KINDS.indexOf(o.kind), ...(o.over != null ? [+o.over.toFixed(2)] : [])]);
+    const ramp = this.scale.ramp('h'); return { id: Date.now(), mode: this.mode, current: this.current, feel: feelOf(this.stick, ramp), ramp, obs };
   }
   checkResult() {
     const o = this.obs.h, g = k => o.filter(x => x.speed === k).map(x => x.y);
@@ -123,7 +114,7 @@ export class Sim {
     if (this.phase === 'v') { dp = mag * (c.pitch + mag * side > 24 || c.pitch + mag * side < -20 ? -side : side); dy = (this.r() - .5) * 6; }
     else if (this.phase === 'h') { dy = mag * side; dp = (this.r() * 10 - 5) - c.pitch; }
     else { const a = (this.r() - .5) * 1.4; dy = Math.cos(a) * mag * side; dp = Math.sin(a) * mag * (c.pitch > 8 ? -1 : c.pitch < -8 ? 1 : this.r() < .5 ? -1 : 1); }
-    this.put(c.yaw + dy, c.pitch + dp);
+    this.put(c.yaw + dy, c.pitch + dp); this.target.want = mag;
   }
   spawnRange() {
     const ads = this.ads; this.phase = ads ? 'ads1' : 'h';
@@ -131,11 +122,18 @@ export class Sim {
   }
   put(yaw, pitch) {
     const t = this.target = { yaw, pitch: clamp(pitch, -30, 34), r: this.cfg.r, born: this.time };
-    t.dist = angleTo(this.cam, t); t.from = { ...this.cam }; t.over = false;
+    t.dist = t.want = angleTo(this.cam, t); t.from = { ...this.cam }; t.over = false;
   }
   startTrack() {
     const k = this.cfg.track, t = { yaw: this.cam.yaw, pitch: this.cam.pitch, r: this.cfg.r, track: true, born: this.time };
     this.target = t; this.tr = { left: k.time + .8, dir: this.r() < .5 ? -1 : 1, vel: 0, turn: .8, sum: 0, n: 0, home: t.yaw };
+  }
+
+  // Siege's own speed-up: how much of full speed the view has reached since this push of the stick began
+  gain(x, y, dt) {
+    if (!x && !y || x * this.dir[0] + y * this.dir[1] < 0) this.held = 0;
+    this.dir = [x, y]; if (!x && !y) return 0;
+    this.held += dt; return rampAt(this.scale.ramp(this.view), this.held - dt / 2);
   }
 
   // --- one frame. input: {x, y, fire} raw stick -1..1, y down positive ---
@@ -144,24 +142,27 @@ export class Sim {
     const fire = input.fire && !this.fireWas; this.fireWas = input.fire;
     const [x, y] = shape(input.x, input.y, this.stick.dead, this.stick.exp);
     if (this.state === 'ready' || this.state === 'over') return;
-    this.cam.yaw += x * this.speed.h * dt; this.cam.pitch = clamp(this.cam.pitch - y * this.speed.v * dt, -80, 80);
+    const g = this.gain(x, y, dt);
+    this.cam.yaw += x * g * this.speed.h * dt; this.cam.pitch = clamp(this.cam.pitch - y * g * this.speed.v * dt, -80, 80);
     if (this.state === 'gap') { this.wait -= dt; if (this.wait <= 0) { this.state = 'play'; this.spawn(this.block.mags[0]); } return; }
     const t = this.target, b = this.block, err = angleTo(this.cam, t);
     if (t.track) return this.stepTrack(dt, err);
+    if (t.spray) return this.stepSpray(dt, err, input.fire);
     // passed the head on the way there?
     if (!t.over) {
       const ty = t.yaw - t.from.yaw, tp = t.pitch - t.from.pitch, L = Math.hypot(ty, tp) || 1;
       if (((this.cam.yaw - t.from.yaw) * ty + (this.cam.pitch - t.from.pitch) * tp) / L > L + t.r * 1.5) t.over = true;
     }
     const age = this.time - t.born, warm = this.mode !== 'range' && b.i === 0;
-    if (fire) { this.shots++; if (!warm) b.shots++; this.on(err <= t.r ? 'hit' : 'miss'); if (err <= t.r) this.hits++; }
+    if (fire) { this.shots++; this.on(err <= t.r ? 'hit' : 'miss'); if (err <= t.r) this.hits++; }
     const hit = fire && err <= t.r;
     if (this.mode === 'range') { if (hit) this.spawnRange(); return; }
     if (!hit && age < 4) return;
-    if (!warm) { b.time += age; if (hit) { b.hits++; b.bits += Math.log2(1 + t.dist / (2 * t.r)); } if (t.over) b.over++; }
+    if (!warm) { const g = b.sum[t.want > this.cfg.far ? 'wide' : 'near'] ||= { bits: 0, time: 0 }; g.time += age; if (hit) g.bits += Math.log2(1 + t.dist / (2 * t.r)); if (t.over) b.over++; }
     if (++b.i < b.mags.length) return this.spawn(b.mags[b.i]);
-    this.obs[this.phase].push({ speed: b.value, y: b.bits / b.time, kind: 'flick', over: b.over / (b.mags.length - 1) });
+    for (const kind of ['wide', 'near']) this.score(b.sum[kind].bits / b.sum[kind].time, kind, kind === 'wide' ? b.over / (b.mags.length - 1) : null);
     if (this.cfg.track) return this.startTrack();
+    if (this.cfg.spray) return this.startSpray();
     this.done++; this.nextBlock();
   }
   stepTrack(dt, err) {
@@ -172,12 +173,31 @@ export class Sim {
     q.vel += (q.dir * k.speed - q.vel) * Math.min(1, dt * 9); t.yaw += q.vel * dt;
     if (q.left < k.time) { q.sum += Math.exp(-((err / k.r) ** 2) / 2) * dt; q.n += dt; }
     this.onHead = err <= t.r;
-    if (q.left <= 0) { this.obs[this.phase].push({ speed: this.block.value, y: q.sum / q.n, kind: 'track' }); this.done++; this.nextBlock(); }
+    if (q.left <= 0) { this.score(q.sum / q.n, 'track'); if (this.cfg.spray) return this.startSpray(); this.done++; this.nextBlock(); }
+  }
+  score(y, kind, over = null) { this.obs[this.phase].push({ speed: this.block.value, y, kind, over }); }
+  startSpray() {
+    const c = this.cam; this.target = { yaw: c.yaw + (this.r() - .5) * 3, pitch: clamp(c.pitch + (this.r() - .5) * 3, -25, 25), r: GUN.r, spray: true, born: this.time };
+    this.sp = { wait: 4, left: GUN.time, clock: 0, shot: 0, up: 0, side: 0, pull: this.r() < .5 ? -1 : 1, sum: 0 };
+    if (this.phase === 'v') { const h = this.slider('h'), z = this.scale.ads('ads1', h, this.current.ads1) / this.scale.hip(h); this.speed = { h: this.scale.hip(h) * z, v: this.value * z }; } // the vertical value being tested, through a 1x sight
+    this.on('spray');
+  }
+  stepSpray(dt, err, firing) {
+    const q = this.sp, c = this.cam, t = this.target; this.onHead = err <= t.r;
+    if (!q.on) { q.wait -= dt; if (firing && err <= t.r * 2) q.on = true; else { if (q.wait <= 0) { this.done++; this.nextBlock(); } return; } } // never fired: nothing to score
+    q.left -= dt; if (firing) q.clock += dt;
+    while (q.clock > 0) {
+      q.clock -= GUN.gap; q.shot++; if (this.r() < .22) q.pull *= -1; this.on('shot');
+      q.up += (q.shot === 1 ? GUN.first : GUN.climb) * (.85 + this.r() * .3); q.side += q.pull * (q.shot > GUN.after ? GUN.late : GUN.side) * (.6 + this.r() * .8);
+    }
+    const k = Math.min(1, dt / .05); c.pitch = clamp(c.pitch + q.up * k, -80, 80); c.yaw += q.side * k; q.up -= q.up * k; q.side -= q.side * k;
+    if (firing) q.sum += Math.exp(-((err / t.r) ** 2) / 2) * dt;
+    if (q.left <= 0) { this.score(q.sum / GUN.time, 'spray'); this.done++; this.nextBlock(); }
   }
   // free range: change sensitivity live
   setRange(cur, ads) {
     const was = this.ads; this.ads = ads;
-    const h = this.scale.hip(cur.h), v = this.scale.hip(cur.v), k = ads ? this.scale.ads('ads1', cur.h, cur.ads1) / h : 1;
+    const h = this.scale.hip(cur.h), v = this.scale.vert(cur.v), k = ads ? this.scale.ads('ads1', cur.h, cur.ads1) / h : 1;
     this.speed = { h: h * k, v: v * k }; if (was !== ads && this.target) this.phase = ads ? 'ads1' : 'h';
   }
 }

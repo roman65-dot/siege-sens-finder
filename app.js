@@ -1,36 +1,53 @@
 import * as T from './vendor/three.module.min.js';
-import { makeScale, shape, clamp } from './fit.js';
+import { makeScale, shape, clamp, refit, mean, combine, STYLES, KINDS } from './fit.js';
 import { Sim, PHASES } from './sim.js';
+import { analyse, focalFor, fovFor } from './measure.js';
+import { openClip, readFrames, show } from './clip.js';
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const KEY = 'siege-sens-v1', FIELDS = ['h', 'v', 'ads1', 'ads25', 'dead', 'fov', 'exp'], NAMES = { h: 'Horizontal', v: 'Vertical', ads1: 'ADS 1x', ads25: 'ADS 2.5x' };
+const KEY = 'siege-sens-v1', FIELDS = ['h', 'v', 'ads1', 'ads25', 'dead', 'fov', 'exp', 'style'], NAMES = { h: 'Horizontal', v: 'Vertical', ads1: 'ADS 1x', ads25: 'ADS 2.5x' };
 const num = (v, lo, hi, d) => Number.isFinite(+v) && v !== '' && v !== null ? clamp(+v, lo, hi) : d;
 
 // ---------- saved state ----------
-let S = { set: {}, cal: {}, map: null, result: null };
+let S = { set: {}, cal: {}, map: null, tests: [], check: null, result: null }; // result: one saved by the first version of this site
 try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY)) }; } catch {}
+const cleanTests = a => (Array.isArray(a) ? a : []).filter(t => t?.obs && t.current && Number.isFinite(t.id) && typeof t.feel === 'string').map(t => ({
+  id: t.id, mode: t.mode === 'full' ? 'full' : 'quick', feel: t.feel, ramp: { g0: num(t.ramp?.g0, 0, 1, 1), d: num(t.ramp?.d, 0, 2, 0), len: num(t.ramp?.len, 0, 2, 0) }, current: Object.fromEntries(Object.keys(NAMES).map(k => [k, num(t.current[k], 1, 200, 50)])),
+  obs: Object.fromEntries(Object.keys(NAMES).filter(k => Array.isArray(t.obs[k])).map(k => [k, t.obs[k].filter(o => Array.isArray(o) && o.every(Number.isFinite) && o[0] > 0 && KINDS[o[2]])]).filter(([, a]) => a.length > 5))
+})).filter(t => t.obs.h);
+S.tests = cleanTests(S.tests);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
 if (location.hash.startsWith('#r=')) {
   try {
     const q = JSON.parse(atob(decodeURIComponent(location.hash.slice(3))));
-    S.set = q.set || {}; S.cal = q.cal || {}; S.result = q.result || null; save();
+    S.set = q.set || {}; S.cal = q.cal || {}; S.result = q.result || S.result;
+    S.tests = [...new Map([...S.tests, ...cleanTests(q.tests)].map(t => [t.id, t])).values()].sort((a, b) => a.id - b.id).slice(-20); save(); // tests already here are kept
   } catch { /* damaged link: keep what this browser had */ }
   history.replaceState(null, '', location.pathname);
 }
-for (const f of FIELDS) { if (S.set[f] != null) $(f).value = S.set[f]; $(f).addEventListener('change', () => { read(); drawCal(); }); }
+for (const f of FIELDS) { if (S.set[f] != null) $(f).value = S.set[f]; $(f).addEventListener('change', () => { read(); drawCal(); drawResult(); }); }
 function read() {
   const g = (f, d) => { const e = $(f), v = num(e.value, +e.min || 0, +e.max || 9, d); e.value = v; return v; };
-  S.set = { h: g('h', 50), v: g('v', 50), ads1: g('ads1', 50), ads25: g('ads25', 50), dead: g('dead', 10), fov: g('fov', 60), exp: +$('exp').value || 1.6 };
+  S.set = { h: g('h', 50), v: g('v', 50), ads1: g('ads1', 50), ads25: g('ads25', 50), dead: g('dead', 10), fov: g('fov', 60), exp: +$('exp').value || 1.6, style: STYLES[$('style').value] ? $('style').value : 'balanced' };
   save(); return S.set;
+}
+let memo = {};
+function answer() { // every saved test, added up and turned into slider values with the latest measurements
+  if (!S.tests.length) return refit(S.result, scaleNow());
+  const key = S.tests.map(t => t.id) + S.set.style; if (memo.key !== key) memo = { key, all: combine(S.tests, S.set.style) };
+  return refit(memo.all, scaleNow());
 }
 const scaleNow = () => {
   const cal = {};
-  for (const r of CAL) { const c = S.cal[r.id], s = num(c?.sec, .2, 300, 0), k = num(c?.slider, 1, 200, 0); if (s && k) cal[r.id] = { slider: k, speed: 360 * r.turns / s, hipSlider: num(c.hip, 1, 100, S.set.h) }; }
+  for (const [id, turns] of Object.entries(TURNS)) {
+    const c = S.cal[id], k = num(c?.slider, 1, 200, 0), s = num(c?.sec, .2, 300, 0), speed = num(c?.speed, 1, 5000, 0) || (s && turns ? 360 * turns / s : 0), r = c?.ramp;
+    if (k && speed) cal[id] = { slider: k, speed, hipSlider: num(c.hip, 1, 100, S.set.h), ramp: r ? { g0: num(r.g0, 0, 1, 1), d: num(r.d, 0, 2, 0), len: num(r.len, 0, 2, 0) } : null };
+  }
   return makeScale(S.set, cal);
 };
 
 // ---------- timing spins ----------
-const CAL = [
+const TURNS = { hipA: 5, hipB: 5, hipC: 0, v: 0, ads1: 3, ads25: 2 }, CAL = [
   { id: 'hipA', turns: 5, name: 'Hip fire', def: () => S.set.h, what: 'at your Horizontal value' },
   { id: 'hipB', turns: 5, name: 'Hip fire again', def: () => S.set.h > 55 ? S.set.h - 30 : S.set.h + 30, what: 'at a very different Horizontal value' },
   { id: 'ads1', turns: 3, name: 'Aiming, 1x sight', def: () => S.set.ads1, what: 'at your ADS 1x value' },
@@ -40,15 +57,102 @@ function drawCal() {
   $('cal').replaceChildren(...CAL.map(r => {
     const c = S.cal[r.id] || {}, slider = el('input', { type: 'number', min: 1, max: 200, value: c.slider ?? r.def(), id: 'c-s-' + r.id });
     const sec = el('input', { type: 'number', step: '.01', min: 0, value: c.sec ?? '', placeholder: 'seconds', id: 'c-t-' + r.id });
-    const out = el('output', { textContent: c.sec > 0 ? Math.round(360 * r.turns / c.sec) + '° per second' : '' });
+    const out = el('output', { textContent: c.speed > 0 ? `${Math.round(c.speed)}° per second, from a clip` : c.sec > 0 ? Math.round(360 * r.turns / c.sec) + '° per second' : '' });
     const btn = el('button', { textContent: 'Start timer', id: 'c-b-' + r.id });
-    const keep = () => { const t = num(sec.value, .2, 300, null); if (t) S.cal[r.id] = { sec: t, slider: num(slider.value, 1, 200, r.def()), hip: S.set.h }; else delete S.cal[r.id]; save(); drawCal(); };
-    slider.onchange = () => { if (sec.value) keep(); }; sec.onchange = keep;
+    const keep = () => { const t = num(sec.value, .2, 300, null); if (t) S.cal[r.id] = { sec: t, slider: num(slider.value, 1, 200, r.def()), hip: S.set.h }; else delete S.cal[r.id]; save(); drawCal(); drawResult(); };
+    slider.onchange = () => { if (sec.value) keep(); else if (c.speed) { c.slider = num(slider.value, 1, 200, c.slider); save(); drawCal(); drawResult(); } }; sec.onchange = keep;
     btn.onclick = () => toggle(r.id);
     return el('div', { className: 'cal' }, el('div', {}, el('b', { textContent: `${r.name}, ${r.turns} full turns` }), r.what), el('label', { textContent: 'Slider' }, slider), el('label', { textContent: 'Seconds' }, sec), btn, out);
   }));
-  const ok = S.cal.hipA?.sec > 0;
-  $('calnote').textContent = ok ? (S.cal.ads1?.sec > 0 && S.cal.ads25?.sec > 0 ? 'Matched to your game.' : 'Horizontal and vertical are matched to your game. ADS numbers are estimates until you time the ADS rows below.') : 'Do the spin timing below first. Without it, the recommended numbers are only a rough guess.';
+  drawKnow();
+}
+const about = c => c.speed ? (c.eye ? 'marked by eye in your clip' : 'measured from your clip') + `, within about ${Math.max(1, Math.ceil(num(c.err, 0, 1, .05) * 100))}%` : 'timed by hand, within about 3%';
+function drawKnow() { // what is measured and what is still a guess
+  const sc = scaleNow(), set = S.set, hips = ['hipA', 'hipB', 'hipC'].map(k => S.cal[k]).filter(c => c?.speed > 0 || c?.sec > 0), h = Math.round(sc.hip(set.h)), r = sc.ramp('h'), rows = [];
+  const add = (name, sure, text) => rows.push(el('div', { className: 'know' + (sure ? ' sure' : '') }, el('b', { textContent: name }), el('span', { textContent: sure ? 'Measured' : 'Estimate' }), el('p', { textContent: text })));
+  add('Horizontal', hips.length, hips.length ? `${h}° per second at ${set.h}. ${hips.length > 1 ? `Measured at ${hips.map(c => c.slider).sort((p, q) => p - q).join(' and ')}` : cap(about(hips[0]))}.` + (hips.length > 1 ? '' : ' Other values are scaled from this one. A second clip at a very different value makes those exact too.') : `${h}° per second at ${set.h} is a rough guess.`);
+  add('Vertical', sc.timed.v, sc.timed.v ? `${Math.round(sc.vert(set.v))}° per second at ${set.v}. ${cap(about(S.cal.v))}.` : 'Treated as the same speed as horizontal until you add the look-up part of the clip.');
+  for (const k of ['ads1', 'ads25']) add(NAMES[k], sc.timed[k], `${Math.round(sc.ads(k, set.h, set[k]))}° per second at ${set[k]}. ` + (sc.timed[k] ? cap(about(S.cal[k])) + '.' : 'Worked out from the zoom, not measured.'));
+  add('Speed-up', sc.timed.ramp, !sc.timed.ramp ? 'The drills turn at full speed straight away until a clip shows how Siege builds up.' : r.d + r.len < .01 ? 'Your Siege reaches full speed almost at once, and the drills do the same.' : `Your Siege starts at about ${Math.round(r.g0 * 100)}% speed and reaches full speed after ${(r.d + r.len).toFixed(2)} seconds of holding the stick. The drills now do the same.`);
+  add('Stick response', false, 'A clip can\'t show how far you pushed the stick, so partial pushes follow the Stick response setting you pick above.');
+  const clear = el('button', { textContent: 'Clear measurements', id: 'clear-cal' }); clear.onclick = () => { S.cal = {}; save(); drawCal(); drawResult(); };
+  $('know').replaceChildren(...rows, ...(Object.keys(S.cal).length ? [clear] : []));
+  const left = [!sc.timed.v && 'vertical', !sc.timed.ads1 && 'ADS 1x', !sc.timed.ads25 && 'ADS 2.5x', !sc.timed.ramp && 'the speed-up'].filter(Boolean);
+  $('calnote').textContent = !hips.length ? 'Match the site to your game below first. Without it, the recommended numbers are only a rough guess.' : left.length ? `Horizontal is matched to your game. Still estimates: ${left.join(', ')}.` : 'Matched to your game.';
+}
+const cap = s => s[0].toUpperCase() + s.slice(1);
+
+// ---------- measuring from a clip ----------
+const video = $('clipvideo'), KIND = { hip: 'Turning, hip fire', ads1: 'Turning, 1x sight', ads25: 'Turning, 2.5x scope', v: 'Looking up or down, hip fire', skip: 'Don\'t use this' };
+let reading = null, turnQueue = Promise.resolve();
+const say = t => { $('clipmsg').textContent = t; };
+$('clip-stop').onclick = () => { if (reading) reading.stop = true; };
+$('clip').onchange = async () => {
+  const file = $('clip').files[0]; if (!file || reading) return; const me = reading = { stop: false };
+  $('clip').disabled = true; $('clip-stop').hidden = false; $('moves').replaceChildren(); video.hidden = false; await turnQueue;
+  try {
+    say('Opening the clip…'); await openClip(file, video);
+    const c = await readFrames(video, p => say(`Reading the clip, ${Math.round(p * 100)}%. Keep this tab open.`), () => me.stop); if (me.stop) return say('Cancelled.');
+    video.hidden = true; say('Measuring…');
+    const found = await analyse(c, { fov: S.set.fov, tick: async p => { say(`Measuring, ${Math.round(p * 100)}%.`); await new Promise(r => setTimeout(r)); if (me.stop) throw new Error('stop'); } });
+    drawMoves(c, found);
+  } catch (e) {
+    say(e.message === 'stop' ? 'Cancelled.' : e.message === 'unreadable' ? 'This browser can\'t play that clip. Save it as an MP4 (H.264), or try Chrome or Edge.' : e.message === 'slow' ? 'The clip took too long to open. Try a shorter one, or save it as an MP4.' : 'Something went wrong while reading the clip. Try a shorter one.'); if (!['stop', 'unreadable', 'slow'].includes(e.message)) console.error(e);
+  } finally { reading = null; $('clip').disabled = false; $('clip').value = ''; $('clip-stop').hidden = true; video.hidden = true; }
+};
+function drawMoves(c, found) {
+  const good = found.filter(m => m.speed), base = focalFor(S.set.fov), wide = Math.min(...good.filter(m => m.axis === 'h').map(m => m.view)), hipView = Math.abs(fovFor(wide) - S.set.fov) < S.set.fov * .06 ? wide : base, near = x => c.t.reduce((b, v, i) => Math.abs(v - x) < Math.abs(c.t[b] - x) ? i : b, 0);
+  const list = good.map(m => { const zoom = m.view / hipView; return { ...m, zoom, a: near(m.markA), b: near(m.markB), kind: m.axis === 'v' ? 'v' : zoom < 1.06 || zoom > 5 ? 'hip' : zoom < 1.7 ? 'ads1' : 'ads25' }; });
+  const more = el('button', { textContent: 'Mark a turn myself' }), use = el('button', { className: 'main', id: 'use-clip', textContent: 'Use these measurements' }), box = el('div'), row = el('div', { className: 'row' }, use, more);
+  const put = m => { box.append(moveCard(c, m)); use.hidden = false; }; use.hidden = !list.length; list.forEach(put);
+  more.onclick = () => { const m = { axis: 'h', dir: 1, manual: true, eye: true, a: 0, b: Math.min(c.t.length - 1, 60), kind: 'hip', view: hipView, zoom: 1 }; list.push(m); put(m); box.lastChild.scrollIntoView({ block: 'nearest' }); };
+  use.onclick = () => { keepMoves(list); $('moves').replaceChildren(); say('Saved. The drills now turn the way your game does.'); $('know').scrollIntoView({ block: 'center' }); };
+  const why = new Set(found.map(m => m.fail)), tips = [];
+  if (!list.length) tips.push(why.has('covered') ? 'The view was mostly covered by the gun or menus.' : found.length ? 'No full turn could be read. Hold the stick fully right for at least two turns, keep the view level, and stand still.' : 'No turning was found in this clip.', 'You can record it again, or mark a turn yourself.');
+  else tips.push(`Found ${list.length} ${list.length === 1 ? 'movement' : 'movements'}. Check what each one was and its slider value.`);
+  if (c.cut) tips.push('Only the first 2 and a half minutes were read.');
+  const f = good.find(m => m.axis === 'h' && m.zoom < 1.06); if (f && Math.abs(f.fov - S.set.fov) > 5) tips.push(`This clip looks like a vertical FOV of about ${Math.round(f.fov)}, but your settings say ${S.set.fov}. Check that box, unless you filmed the screen.`);
+  if (good.some(m => m.drift > 12)) tips.push('The view crept up or down during a turn. The result allows for it, but a level turn is more exact.');
+  say(''); $('moves').replaceChildren(el('div', { className: 'tips', role: 'status' }, ...tips.map(t => el('p', { textContent: t }))), box, row);
+}
+function moveCard(c, m) {
+  const n = c.t.length - 1, out = el('output'), hint = el('p', { className: 'note' }), pics = el('div', { className: 'pics' }), turns = el('input', { type: 'number', min: 1, max: 20, value: m.turnsUsed = 1 });
+  const kind = el('select', {}, ...Object.entries(KIND).filter(([k]) => k === 'skip' || (k === 'v') === (m.axis === 'v')).map(([value, textContent]) => el('option', { value, textContent }))); kind.value = m.kind;
+  const slider = el('input', { type: 'number', min: 1, max: 200 }), fill = () => { m.slider = S.set[m.kind === 'hip' ? 'h' : m.kind] ?? 50; slider.value = m.slider; }; fill();
+  kind.onchange = () => { m.kind = kind.value; if (m.kind !== 'skip') fill(); }; slider.onchange = () => { m.slider = num(slider.value, 1, m.kind.startsWith('ads') ? 200 : 100, m.slider); slider.value = m.slider; };
+  const angle = () => Math.atan(m.line / m.view) * 180 / Math.PI; if (m.axis === 'v') m.line = m.view * Math.tan(m.moved * Math.PI / 180);
+  const tell = () => { out.textContent = m.speed ? `${Math.round(m.speed)}° per second, within about ${Math.max(1, Math.ceil(m.err * 100))}%` : 'Mark both pictures'; };
+  const auto = m.manual ? null : { speed: m.speed, err: m.err, ramp: m.ramp, eye: false };
+  const byEye = () => { // the pictures were changed by hand: trust the marks
+    const s = c.t[m.b] - c.t[m.a], frame = (c.t[n] - c.t[0]) / n; m.eye = true; m.ramp = null;
+    if (auto && s > 0 && m.turnsUsed === 1 && m.axis === 'h' && Math.abs(360 / s / auto.speed - 1) < Math.max(.01, .9 * frame / s)) { Object.assign(m, auto); return tell(); } // still the same turn: the automatic value is finer than one frame
+    if (s <= 0) m.speed = 0; else if (m.axis === 'h') { m.speed = 360 * m.turnsUsed / s; m.err = clamp(frame / s, .01, .5); } else { m.speed = angle() / s; m.err = clamp(frame / s * .5 + .03, .03, .5); } tell();
+  };
+  const pic = (key, label) => {
+    const cv = el('canvas', { width: 480, height: Math.round(480 * c.h / c.w) }), g = cv.getContext('2d'), range = el('input', { type: 'range', min: 0, max: n, step: 1, value: m[key] }), cap = el('span');
+    range.setAttribute('aria-label', label);
+    const paint = () => { cap.textContent = `${label}, ${c.t[m[key]].toFixed(2)} s`; const want = m[key]; turnQueue = turnQueue.then(async () => {
+      if (want !== m[key] || reading || !cv.isConnected) return; await show(video, c.t[want]); g.drawImage(video, 0, 0, cv.width, cv.height); g.strokeStyle = '#d9281e'; g.lineWidth = 2; g.beginPath();
+      if (m.axis === 'h') { g.moveTo(cv.width / 2, 0); g.lineTo(cv.width / 2, cv.height); } else { const y = cv.height * (.5 + (key === 'b' ? -m.dir * m.line : 0)); g.moveTo(0, y); g.lineTo(cv.width, y); } g.stroke();
+    }).catch(() => {}); };
+    const go = v => { m[key] = clamp(Math.round(v), 0, n); range.value = m[key]; paint(); byEye(); };
+    range.oninput = () => go(+range.value); const step = d => { const b = el('button', { textContent: d < 0 ? 'Back 1 frame' : 'On 1 frame' }); b.onclick = () => go(m[key] + d); return b; };
+    if (m.axis === 'v' && key === 'b') cv.onclick = e => { const b = cv.getBoundingClientRect(); m.line = Math.max(.01, Math.abs((e.clientY - b.top) / b.height - .5)); paint(); byEye(); };
+    queueMicrotask(paint); return el('div', {}, cv, cap, range, el('div', { className: 'row' }, step(-1), step(1)));
+  };
+  hint.textContent = m.axis === 'v' ? 'The red line should sit on the same spot in both pictures. If it doesn\'t, click that spot in the second one.' : m.manual ? 'Find a landmark on the red line once the turn is at full speed, then the same landmark after a full turn.' : 'These are one full turn apart, so they should match. If they don\'t, move the second one until they do.';
+  turns.onchange = () => { m.turnsUsed = num(turns.value, 1, 20, 1); byEye(); };
+  pics.append(pic('a', 'First'), pic('b', m.axis === 'v' ? 'A moment later' : 'After the turn')); tell();
+  return el('div', { className: 'move' }, el('div', { className: 'fields' }, el('label', { textContent: 'This was ' }, kind), el('label', { textContent: 'Slider value in Siege ' }, slider), ...(m.manual ? [el('label', { textContent: 'Full turns between ' }, turns)] : [])), out, el('details', { open: !!m.manual }, el('summary', { textContent: 'Check it' }), hint, pics));
+}
+function keepMoves(list) {
+  const groups = {}; for (const m of list) if (m.kind !== 'skip' && m.speed > 0) (groups[m.kind + '/' + m.slider] ||= []).push(m);
+  for (const g of Object.values(groups)) {
+    const m = [...g].sort((p, q) => p.err - q.err)[0], r = g.find(q => q.ramp)?.ramp || null; let id = m.kind;
+    if (id === 'hip') { const slots = ['hipA', 'hipB', 'hipC'], gap = k => Math.abs((S.cal[k]?.slider ?? 1e3) - m.slider); id = slots.find(k => gap(k) < 3) || slots.find(k => !S.cal[k]) || slots.sort((p, q) => gap(p) - gap(q))[0]; }
+    S.cal[id] = { speed: +mean(g.map(q => q.speed)).toFixed(2), slider: m.slider, hip: S.set.h, err: +Math.max(...g.map(q => q.err)).toFixed(3), eye: !!m.eye, ramp: r && { g0: +r.g0.toFixed(2), d: +r.d.toFixed(3), len: +r.len.toFixed(3) }, zoom: m.eye ? null : +m.zoom.toFixed(3) };
+  }
+  save(); drawCal(); drawResult();
 }
 function toggle(id) {
   const b = $('c-b-' + id), now = performance.now();
@@ -143,13 +247,13 @@ const D = Math.PI / 180;
 function render() {
   const { r, scene, cam, head, skin } = gl, w = innerWidth, h = innerHeight;
   if (gl.w !== w || gl.h !== h) { r.setSize(w, h, false); gl.w = w; gl.h = h; }
-  const base = S.set.fov, ph = sim.phase, z = ph === 'ads25' ? 2 * Math.atan(Math.tan(base * D / 2) / 2.5) / D : ph === 'ads1' ? base * .9 : base;
+  const base = S.set.fov, ph = sim.view, seen = S.cal[ph]?.zoom, zoom = ph === 'ads25' ? (seen > 1.8 && seen < 3.4 ? seen : 2.5) : ph === 'ads1' && seen > 1 && seen < 1.7 ? seen : 0, z = zoom ? 2 * Math.atan(Math.tan(base * D / 2) / zoom) / D : ph === 'ads1' ? base * .9 : base;
   cam.aspect = w / h; cam.fov += (z - cam.fov) * .35; cam.updateProjectionMatrix();
   cam.rotation.set(sim.cam.pitch * D, -sim.cam.yaw * D, 0);
   const t = sim.target; head.visible = !!t;
   if (t) {
     const d = 9, p = t.pitch * D, y = t.yaw * D; head.position.set(Math.sin(y) * Math.cos(p) * d, Math.sin(p) * d, -Math.cos(y) * Math.cos(p) * d);
-    head.scale.setScalar(d * Math.sin(t.r * D)); head.lookAt(0, 0, 0); skin.color.set(t.track && sim.onHead ? '#ffb000' : '#e0261b');
+    head.scale.setScalar(d * Math.sin(t.r * D)); head.lookAt(0, 0, 0); skin.color.set((t.track || t.spray) && sim.onHead ? '#ffb000' : '#e0261b');
   }
   $('game').classList.toggle('scoped', ph === 'ads25'); r.render(scene, cam);
 }
@@ -163,9 +267,10 @@ function start(mode) {
   const set = read(); try { if (!gl) buildScene(); } catch { $('padmsg').textContent = ''; $('pad').textContent = 'This browser has 3D graphics (WebGL) turned off, so the test can\'t run.'; return; }
   try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {}
   if (timing) { timing = null; drawCal(); }
+  const past = answer(), centre = {}; if (S.tests.length) for (const k in past.raw) if (past.raw[k].speed) centre[k] = past.raw[k].speed; // look around the best so far
   live = { ...set }; paused = false; job = null; $('setup').inert = true; $('game').hidden = false; document.body.style.overflow = 'hidden'; $('hud').hidden = false;
   document.documentElement.requestFullscreen?.().catch(() => {});
-  sim = new Sim({ mode, scale: scaleNow(), current: set, best: S.result?.best, stick: { dead: set.dead / 100, exp: set.exp }, on: event });
+  sim = new Sim({ mode, scale: scaleNow(), current: set, best: past?.best, centre, stick: { dead: set.dead / 100, exp: set.exp }, on: event });
   if (mode === 'range') { sim.setRange(live, false); $('card').hidden = true; } else showPhase();
   gl.cam.fov = set.fov;
 }
@@ -177,8 +282,9 @@ function event(e, d) {
   if (e === 'phase' && sim) showPhase();
   if (e === 'hit') { beep(880, .09, .16); $('flash').animate([{ opacity: 1 }, { opacity: 0 }], 180); }
   if (e === 'miss') beep(150, .07, .1);
+  if (e === 'shot') beep(95, .05, .09);
   if (e === 'over') {
-    if (d.mode === 'check') S.result.check = { gain: d.gain, clear: d.clear }; else S.result = { ...d, date: new Date().toLocaleDateString() };
+    if (d.mode === 'check') S.check = { gain: d.gain, clear: d.clear }; else { S.tests = [...S.tests, d].slice(-20); S.check = S.result = null; }
     save(); setTimeout(() => { quit(); drawResult(); $('results').scrollIntoView(); }, 0);
   }
 }
@@ -202,32 +308,42 @@ addEventListener('blur', () => pause()); document.addEventListener('visibilitych
 // ---------- result ----------
 const LABEL = { strong: 'Clear result', fair: 'Fairly clear', weak: 'Not clear yet' };
 function drawResult() {
-  const R = S.result, box = $('results'); if (!R?.best || !R.detail) { box.hidden = true; return; }
+  const R = answer(), box = $('results'), check = S.tests.length ? S.check : S.check || R?.check; if (!R?.best || !R.detail) { box.hidden = true; return; }
   box.hidden = false; const n = (v, d = 0) => Math.round(num(v, 0, 999, d));
   const rows = Object.keys(NAMES).filter(k => R.detail[k]).map(k => {
     const d = R.detail[k], b = n(R.best[k]), c = n(R.current[k]), lines = [];
     if (!d.edge && !d.limit) lines.push(`${LABEL[d.confidence] || LABEL.weak}. ` + (d.confidence === 'weak' ? `Your scores barely separated ${n(d.lo)} to ${n(d.hi)}, so run it again before changing much.` : `Anything from ${n(d.lo)} to ${n(d.hi)} should feel close.`));
     if (d.limit) lines.push(`You did best past the ${d.limit === 'max' ? 'top' : 'bottom'} of Siege's slider.`);
-    else if (d.edge) lines.push(`Partial answer. You did best at the ${d.edge === 'high' ? 'fast' : 'slow'} end of what was tested, so your real best may be ${d.edge === 'high' ? 'higher' : 'lower'}. Use this as your current value and run it again.`);
-    if (k.startsWith('ads') && R.calibrated && !R.timed?.[k]) lines.push(`This number is an estimate until you time the ${k === 'ads1' ? '1x' : '2.5x'} row below.`);
+    else if (d.edge) lines.push(`Partial answer. You did best at the ${d.edge === 'high' ? 'fast' : 'slow'} end of what was tested, so your real best may be ${d.edge === 'high' ? 'higher' : 'lower'}. ${N ? 'Play another test and it will look further that way.' : 'Use this as your current value and run it again.'}`);
+    if (k !== 'h' && R.calibrated && !R.timed?.[k]) lines.push(`This number is an estimate until your clip includes ${k === 'v' ? 'the look-up part' : k === 'ads1' ? 'a turn with a 1x sight' : 'a turn with a 2.5x scope'}.`);
+    if (k === 'h' && R.calibrated && R.raw && !['hipA', 'hipB', 'hipC'].some(q => Math.abs((S.cal[q]?.slider ?? 1e3) - b) < 4)) lines.push(`Worked out from the values you measured. To lock it in, set ${b} in Siege, record one more turn and add that clip.`);
     if (d.overFast > d.overNear + .12) lines.push(`Faster settings made you overshoot ${Math.round(d.overFast * 100)}% of heads, against ${Math.round(d.overNear * 100)}% near this value.`);
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     const row = el('div', { className: 'res' }, el('div', {}, el('h3', { textContent: NAMES[k] }), el('div', { className: 'num', textContent: b }), el('div', { className: 'was', textContent: b === c ? 'Same as you use now' : `You use ${c} now` })), el('div', {}, svg, ...lines.map(t => el('p', { textContent: t }))));
     queueMicrotask(() => chart(svg, d, b, c)); return row;
   });
-  const head = [el('h2', { textContent: 'Your best Siege settings' })];
-  if (!R.calibrated) head.push(el('p', { className: 'warn', textContent: 'These numbers are a rough guess, because the site wasn\'t matched to your game. Time your spins below, then test again.' }));
+  const head = [el('h2', { textContent: 'Your best Siege settings' })], N = S.tests.length;
+  if (N) {
+    const pick = el('select', { id: 'style2' }, ...Object.entries(STYLES).map(([value, q]) => el('option', { value, textContent: q.name }))); pick.value = S.set.style; pick.onchange = () => { $('style').value = pick.value; read(); drawResult(); $('style2').focus(); };
+    const clear = Object.values(R.detail).every(d => d.confidence === 'strong');
+    head.push(el('p', { textContent: (R.used === 1 ? 'From 1 test.' : `Added up from ${R.used} tests over ${R.days} ${R.days === 1 ? 'day' : 'days'}.`) + (clear ? '' : ' Another test, best on a different day, will make this surer.') + (R.left ? ` ${R.left} older ${R.left === 1 ? 'test isn\'t' : 'tests aren\'t'} counted, because your deadzone, stick response or speed-up was different then.` : '') }));
+    head.push(el('label', { className: 'pick', textContent: 'Playstyle ' }, pick), el('p', { className: 'note', textContent: STYLES[S.set.style].why }));
+  }
+  if (!R.calibrated) head.push(el('p', { className: 'warn', textContent: R.raw ? 'These numbers are a rough guess, because the site isn\'t matched to your game yet. Add a clip below and they correct themselves.' : 'These numbers are a rough guess, because the site wasn\'t matched to your game. Match it below, then test again.' }));
+  if (R.raw && R.timed.ramp && JSON.stringify(R.ramp) !== JSON.stringify(scaleNow().ramp('h'))) head.push(el('p', { className: 'warn', textContent: 'You played this before the site knew how Siege speeds up. The numbers are right for turn speed, but a new test will fit you better.' }));
   if (!R.detail.ads25) head.push(el('p', { textContent: `ADS 2.5x wasn't tested. Use ${n(R.best.ads25)} to keep it turning at the speed you're used to.` }));
-  if (R.check) head.push(el('p', { className: 'warn', textContent: !R.check.clear ? 'Old against new: too close to call. Keep whichever feels better.' : R.check.gain > 0 ? `Old against new: you were ${Math.round(R.check.gain * 100)}% better on the new horizontal and vertical settings.` : `Old against new: you were ${Math.round(-R.check.gain * 100)}% better on your old settings. Keep those, and retest another day.` }));
+  if (check) head.push(el('p', { className: 'warn', textContent: !check.clear ? 'Old against new: too close to call. Keep whichever feels better.' : check.gain > 0 ? `Old against new: you were ${Math.round(check.gain * 100)}% better on the new horizontal and vertical settings.` : `Old against new: you were ${Math.round(-check.gain * 100)}% better on your old settings. Keep those, and retest another day.` }));
   const chk = el('button', { className: 'main', id: 'go-check', textContent: 'Blind test old against new', disabled: !getPad() }); chk.onclick = () => { const keep = S.set; for (const k of Object.keys(NAMES)) $(k).value = n(R.current[k], keep[k]); start('check'); };
   const cp = el('button', { textContent: 'Copy link' }); cp.onclick = async () => {
-    const u = location.origin + location.pathname + '#r=' + encodeURIComponent(btoa(JSON.stringify({ set: S.set, cal: S.cal, result: slim(R) })));
+    const u = location.origin + location.pathname + '#r=' + encodeURIComponent(btoa(JSON.stringify({ set: S.set, cal: S.cal, ...(N ? { tests: S.tests.slice(-12) } : { result: slim(R) }) })));
     try { await navigator.clipboard.writeText(u); cp.textContent = 'Link copied'; } catch { prompt('Copy this link', u); }
   };
   const use = el('button', { textContent: 'Use these as my current settings' }); use.onclick = () => { for (const k of Object.keys(NAMES)) $(k).value = n(R.best[k]); read(); drawCal(); use.textContent = 'Saved as current'; };
-  box.replaceChildren(...head, ...rows, el('div', { className: 'row' }, chk, use, cp));
+  const wipe = el('button', { textContent: 'Clear all tests' }); wipe.onclick = () => { if (wipe.dataset.sure) { S.tests = []; S.check = S.result = null; save(); drawResult(); } else { wipe.dataset.sure = 1; wipe.textContent = 'Press again to clear them for good'; } };
+  const past = N ? el('details', { id: 'past', open: !!$('past')?.open }, el('summary', { textContent: `Your tests (${N})` }), ...S.tests.map(t => { const del = el('button', { textContent: 'Remove' }); del.onclick = () => { S.tests = S.tests.filter(q => q !== t); S.check = null; save(); drawResult(); }; return el('div', { className: 'past' }, el('span', { textContent: `${new Date(t.id).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}, ${t.mode} test` }), del); }), el('div', { className: 'row' }, wipe)) : '';
+  box.replaceChildren(...head, ...rows, el('div', { className: 'row' }, chk, use, cp), past);
 }
-const slim = R => { const f = a => a.map(p => ({ ...p, s: +p.s.toFixed(1), y: +p.y.toFixed(3) })); return { ...R, detail: Object.fromEntries(Object.entries(R.detail).map(([k, d]) => [k, { ...d, points: f(d.points), curve: f(d.curve.filter((_, i) => i % 4 === 0)) }])) }; };
+const slim = R => { const f = a => a.map(p => ({ s: +p.s.toFixed(1), y: +p.y.toFixed(3) })); return { ...R, detail: Object.fromEntries(Object.entries(R.detail).map(([k, d]) => [k, { ...d, points: f(d.points), curve: f(d.curve.filter((_, i) => i % 4 === 0)) }])) }; };
 function chart(svg, d, best, cur) {
   const w = svg.clientWidth || 500, h = 190, pts = [...d.points, ...d.curve].map(p => ({ s: +p.s || 0, y: +p.y || 0 })), ns = 'http://www.w3.org/2000/svg';
   const x0 = Math.min(...pts.map(p => p.s), cur), x1 = Math.max(...pts.map(p => p.s), cur), y0 = Math.min(...pts.map(p => p.y)), y1 = Math.max(...pts.map(p => p.y));
@@ -268,7 +384,7 @@ function frame(now) {
     }
   }
   if (!sim) return;
-  $('hud-l').textContent = sim.mode === 'range' ? `Horizontal ${live.h}, vertical ${live.v}, ADS 1x ${live.ads1}` : sim.mode === 'check' ? 'Old against new' : sim.cfg.title;
+  $('hud-l').textContent = sim.mode === 'range' ? `Horizontal ${live.h}, vertical ${live.v}, ADS 1x ${live.ads1}` : sim.mode === 'check' ? 'Old against new' : sim.target?.spray ? 'Hold fire and keep the spray on the head' : sim.target?.track ? 'Stay on the moving head' : sim.cfg.title;
   $('hud-r').textContent = sim.mode === 'range' ? 'D-pad changes sensitivity. Menu to leave.' : `${Math.round(sim.progress * 100)}% done`;
   $('bar').style.width = sim.progress * 100 + '%'; render();
 }
