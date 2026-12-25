@@ -272,7 +272,7 @@ function drawPlot(i) {
 // ---------- 3D range ----------
 let gl = null;
 function buildScene() {
-  const r = new T.WebGLRenderer({ canvas: $('view'), antialias: true }); r.setPixelRatio(Math.min(devicePixelRatio, 2));
+  gl = false; const r = new T.WebGLRenderer({ canvas: $('view'), antialias: true }); gl = null; r.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new T.Scene(); scene.background = new T.Color('#12181a');
   const cam = new T.PerspectiveCamera(60, 1, .05, 80); cam.rotation.order = 'YXZ';
   // A practice house. The view is at eye height, 7 units over the floor, so 4 units are about a metre. Nothing stands closer than the targets do.
@@ -286,7 +286,7 @@ function buildScene() {
     g.fillStyle = 'rgba(30,40,42,.6)'; for (let x = 64; x < w; x += 128) for (const y of [44, 116, 440]) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
     g.fillStyle = '#ff6a2b'; g.globalAlpha = .75; g.fillRect(0, h * .55, w, 7); g.globalAlpha = 1;
     for (let i = 0; i < 9; i++) { const x = rnd() * w, k = g.createLinearGradient(0, 0, 0, 260); k.addColorStop(0, 'rgba(20,26,26,.3)'); k.addColorStop(1, 'rgba(20,26,26,0)'); g.fillStyle = k; g.fillRect(x, 0, 5 + rnd() * 22, 260); } // damp
-    for (let i = 0; i < 26; i++) { const x = rnd() * w, y = h * (.2 + rnd() * .6), r = 2 + rnd() * 3; g.fillStyle = '#c3cbc9'; g.beginPath(); g.arc(x, y, r + 3, 0, 7); g.fill(); g.fillStyle = '#1a2122'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } // old bullet marks
+    for (let i = 0; i < 14; i++) { const x = rnd() * w, y = h * (.2 + rnd() * .6), r = 1.5 + rnd() * 2; g.fillStyle = 'rgba(190,200,198,.45)'; g.beginPath(); g.arc(x, y, r + 2, 0, 7); g.fill(); g.fillStyle = '#1a2122'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } // old bullet marks
     g.globalAlpha = .62; g.fillStyle = '#1c2527'; g.font = '800 230px Stencil, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 800, 142); g.globalAlpha = 1; shade(g, w, h, 120);
   });
   const floorMap = paint(1024, 1024, (g, w, h) => {
@@ -296,7 +296,8 @@ function buildScene() {
   const roofMap = paint(512, 512, (g, w, h) => { g.fillStyle = '#4b585a'; g.fillRect(0, 0, w, h); grit(g, w, h, 200); g.strokeStyle = 'rgba(15,20,21,.7)'; g.lineWidth = 3; for (let x = 0; x <= w; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } shade(g, w, h, 90); });
   const wood = paint(256, 256, (g, w, h) => { g.fillStyle = '#a5804f'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(70,45,18,.32)'; g.lineWidth = 2; for (let y = 6; y < h; y += 12) { g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(80, y + 10, 170, y - 10, 256, y); g.stroke(); } g.strokeStyle = '#4a341a'; g.lineWidth = 7; g.strokeRect(0, 0, w, h); g.fillStyle = '#33271a'; for (const x of [18, 238]) for (const y of [18, 238]) g.fillRect(x - 4, y - 4, 8, 8); });
   const stripes = paint(256, 64, (g, w, h) => { g.fillStyle = '#ff6a2b'; g.fillRect(0, 0, w, h); g.fillStyle = '#14191b'; for (let x = -64; x < w; x += 64) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 32, h); g.lineTo(x + 96, 0); g.lineTo(x + 64, 0); g.fill(); } });
-  const mat = o => new T.MeshLambertMaterial(o), M = { wood: mat({ map: wood }), steel: mat({ color: '#3b474a' }), dark: mat({ color: '#1d2527' }), drum: mat({ color: '#3f5a4a' }), stripes: mat({ map: stripes }), glow: new T.MeshBasicMaterial({ color: '#fff1d6' }), sky: new T.MeshBasicMaterial({ color: '#9fc0cc' }) };
+  const tall = paint(32, 640, (g, w, h) => { g.fillStyle = '#ff6a2b'; g.fillRect(0, 0, w, h); g.fillStyle = '#14191b'; for (let y = -64; y < h; y += 64) { g.beginPath(); g.moveTo(0, y + 32); g.lineTo(w, y); g.lineTo(w, y + 32); g.lineTo(0, y + 64); g.fill(); } });
+  const mat = o => new T.MeshLambertMaterial(o), M = { wood: mat({ map: wood }), steel: mat({ color: '#3b474a' }), dark: mat({ color: '#1d2527' }), drum: mat({ color: '#3f5a4a' }), stripes: mat({ map: stripes }), tall: mat({ map: tall }), glow: new T.MeshBasicMaterial({ color: '#fff1d6' }), sky: new T.MeshBasicMaterial({ color: '#9fc0cc' }) };
   const still = (geo, m, x, y, z, to = scene, turn = 0, tilt = 0) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(0, turn, tilt); to.add(o); return o; }, box = (w, h, d) => new T.BoxGeometry(w, h, d), plane = (w, h) => new T.PlaneGeometry(w, h);
   still(plane(W, W), mat({ map: floorMap }), 0, -H / 2, 0).rotation.set(-Math.PI / 2, 0, 0); still(plane(W, W), mat({ map: roofMap }), 0, H / 2, 0).rotation.set(Math.PI / 2, 0, 0);
   for (let i = 0; i < 4; i++) { // each wall is built facing you, then swung into place
@@ -306,7 +307,7 @@ function buildScene() {
       still(box(6.6, 5.6, .3), M.dark, -4, .6, z + .1, g); still(plane(5.8, 4.8), M.sky, -4, .6, z + .27, g);
       [[-1.75, .03], [-.6, -.05], [.62, .04], [1.8, -.02]].forEach(([y, a]) => still(box(6.5, .95, .16), M.wood, -4, .6 + y, z + .42, g, 0, a));
     } else { // a steel door with a striped frame
-      still(box(5.2, 9.2, .3), M.stripes, -4, -2.4, z + .1, g); still(box(4.4, 8.8, .34), M.steel, -4, -2.6, z + .16, g); still(box(3.4, 2.6, .1), M.dark, -4, 0, z + .34, g); still(box(3.4, 3.4, .1), M.dark, -4, -4.1, z + .34, g); still(box(.35, 1.1, .4), M.glow, -2.3, -2.2, z + .4, g).scale.set(.5, .5, .5);
+      for (const x of [-6.4, -1.6]) still(box(.45, 9.2, .3), M.tall, x, -2.4, z + .12, g); still(box(5.25, .45, .32), M.stripes, -4, 2.05, z + .12, g); still(box(4.4, 8.8, .34), M.steel, -4, -2.6, z + .16, g); still(box(3.4, 2.6, .1), M.dark, -4, 0, z + .34, g); still(box(3.4, 3.4, .1), M.dark, -4, -4.1, z + .34, g); still(box(.35, 1.1, .4), M.glow, -2.3, -2.2, z + .4, g).scale.set(.5, .5, .5);
     }
     still(box(2.7, 2.7, 2.7), M.wood, 5.4, -5.65, z + 1.7, g, .12); still(box(2.7, 2.7, 2.7), M.wood, 8.4, -5.65, z + 1.6, g, -.08); if (i !== 2) still(box(2.5, 2.5, 2.5), M.wood, 6.7, -3.05, z + 1.6, g, .3);
     for (const x of [1.6, 3.2]) if (i > 1) { still(new T.CylinderGeometry(.78, .78, 3.4, 20), M.drum, x, -5.3, z + 1.1, g); for (const y of [-6.3, -5.3, -4.3]) still(new T.CylinderGeometry(.83, .83, .12, 20), M.dark, x, y, z + 1.1, g); }
@@ -346,7 +347,7 @@ let ac; const beep = (f, len, vol) => { if (!ac) return; const o = ac.createOsci
 // ---------- running a test ----------
 let sim = null, paused = false, live = null;
 function start(mode) {
-  const set = read(); try { if (!gl) buildScene(); } catch (e) { console.error(e); $('padmsg').textContent = ''; $('pad').textContent = 'This browser has 3D graphics (WebGL) turned off, so the test can\'t run.'; return; }
+  const set = read(); try { if (!gl) buildScene(); } catch (e) { console.error(e); $('padmsg').textContent = ''; $('pad').className = 'status'; $('pad').textContent = gl === false ? 'This browser has 3D graphics (WebGL) turned off, so the test can\'t run.' : `The practice room couldn\'t be built. Copy this line to Claude: ${e.message}`; gl = null; return; }
   try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {}
   if (timing) { timing = null; drawCal(); }
   const past = answer(), centre = {}; if (S.tests.length) for (const k in past.raw) if (past.raw[k].speed) centre[k] = past.raw[k].speed; // look around the best so far
