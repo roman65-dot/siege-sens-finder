@@ -2,17 +2,25 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Siege sensitivity finder</title>
 <meta name="description" content="Plug in a controller, play short aim drills, and get the Rainbow Six Siege sensitivity you actually aim best at.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffd60a'/%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' stroke='%23131517' stroke-width='4'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=6"></head><body>
+<meta name="theme-color" content="#0d1214">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230d1214'/%3E%3Cpath d='M16 3v9M16 20v9M3 16h9M20 16h9' stroke='%23ff6a2b' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/stencil-800.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=7"></head><body>
 
 <main id="setup">
-  <section class="top"><div class="wrap two">
+  <section class="top">
+  <svg id="plan" viewBox="0 0 1200 640" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+    <path class="out" d="M470 40H760M830 40H1160V250M1160 330V600H900M820 600H470V420M470 340V40"/>
+    <path d="M470 230H590M660 230H780V40M780 130V170M780 230V300M780 370V420H640M570 420H470M780 420V600M780 230H930M1000 230H1160M960 600V480M960 410V340H1160M640 420V500"/>
+    <path class="win" d="M530 30H610M860 30H960M1040 30H1120M1172 110V190M1172 420V520M530 610H610M680 610H760"/>
+    <path class="thin" d="M800 480H940M800 500H940M800 520H940M800 540H940M800 560H940M800 580H940M590 230A70 70 0 0 1 660 300M930 230A70 70 0 0 0 1000 160M780 300A70 70 0 0 0 850 370M960 480A70 70 0 0 1 890 410M500 60H560V110H500ZM1070 60H1140V90H1070ZM1060 370H1130V430H1060ZM500 520H560V580H500ZM660 60H750V80H660Z"/>
+    <path class="hit" d="M778 22L812 58M812 22L778 58M843 582L877 618M877 582L843 618"/>
+  </svg>
+  <div class="wrap two">
     <div>
       <h1>Siege sensitivity finder</h1>
-      <p class="lead">Play short aim drills with your controller. The sensitivity keeps changing without telling you, and your scores show which one you aim best at. Every test you play adds to the answer.</p>
-      <p id="pad" class="status" role="status">No controller found. Plug it in or pair it, then press any button.</p>
+      <p class="lead">Shoot heads with your controller while the sensitivity secretly changes. Your scores show which one you aim best at, and every test makes the answer surer.</p>
+      <p id="pad" class="status" role="status">Click anywhere on this page, then press A on your controller.</p>
       <div class="row"><button id="go-full" class="main" disabled>Start full test <small>about 9 min</small></button>
       <button id="go-quick" disabled>Quick test <small>about 5 min</small></button>
       <button id="go-range" disabled>Free range</button></div>
@@ -25,41 +33,46 @@
   <section id="results" class="wrap" hidden></section>
 
   <section class="wrap">
-    <h2>Your settings in Siege now</h2>
-    <p>Copy these from Options, Controls. If a value isn't in your menu, leave it alone.</p>
-    <div class="fields">
-      <label>Horizontal <input id="h" type="number" min="1" max="100" value="50"></label>
-      <label>Vertical <input id="v" type="number" min="1" max="100" value="50"></label>
-      <label>ADS 1x <input id="ads1" type="number" min="1" max="200" value="50"></label>
-      <label>ADS 2.5x <input id="ads25" type="number" min="1" max="200" value="50"></label>
+    <h2>Your Siege settings</h2>
+    <p id="setnote" role="status"></p>
+    <div class="fields" id="mine">
+      <label>Horizontal <input id="h" data-mine type="number" min="1" max="100" value="50"></label>
+      <label>Vertical <input id="v" data-mine type="number" min="1" max="100" value="50"></label>
+      <label>ADS 1x <input id="ads1" data-mine type="number" min="1" max="200" value="50"></label>
+      <label>ADS 2.5x <input id="ads25" data-mine type="number" min="1" max="200" value="50"></label>
       <label>Right deadzone, % <input id="dead" type="number" min="0" max="50" value="5"></label>
       <label>Vertical FOV <input id="fov" type="number" min="60" max="90" value="60"></label>
       <label>Stick response <select id="exp"><option value="1">Linear</option><option value="1.6" selected>Slow near centre</option><option value="2.2">Very slow near centre</option></select></label>
       <label>Playstyle <select id="style"><option value="balanced">Balanced</option><option value="entry">Entry</option><option value="anchor">Anchor</option></select></label>
     </div>
-    <p class="note">Only one ADS slider? Put the same number in both. Consoles use a vertical FOV of 60. A clip can't show how far you pushed the stick, so stick response is the one thing you match by feel: use Free range and pick what's closest to the game.</p>
+    <p class="note">Only one ADS slider? Put the same number in both. On console, leave FOV at 60. Stick response is matched by feel: try Free range and pick what's closest to Siege.</p>
     <div class="row"><button id="drift" disabled>Check stick drift</button><button id="remap" disabled>Wrong stick or trigger? Remap</button><span id="padmsg" role="status"></span></div>
   </section>
 
   <section class="band" id="match"><div class="wrap">
-    <h2>Match the site to your game</h2>
-    <p>Ubisoft doesn't publish how fast Siege turns on a controller, so the site reads it from a short clip of your own game. The clip stays on this computer. It isn't uploaded.</p>
+    <h2>Match your game</h2>
+    <p>The site turns as fast as Siege did in one real clip. Add a clip of your own and it copies your game exactly.</p>
     <div id="know"></div>
+    <div class="clip"><div>
     <h3>Record the clip</h3>
     <ol>
-      <li>Open the shooting range alone. Stand still where the view is different in every direction, and look level, not up or down.</li>
-      <li>Start recording at 60 frames a second if you can. Wait two seconds without touching the stick.</li>
-      <li><b>Turn:</b> snap the right stick fully right and hold it for two full turns or more. Let go and wait two seconds.</li>
-      <li><b>Look up:</b> look straight down at the floor and wait two seconds. Snap the stick fully up, hold until the view stops, and wait again.</li>
-      <li><b>Aim:</b> hold aim with a 1x sight, wait two seconds, then turn right for two full turns. Do the same with a 2.5x scope. These can be separate clips.</li>
-      <li>Stop recording, get the clip onto this computer and choose it here.</li>
+      <li>Open the shooting range alone. Stand still and look level, somewhere every direction looks different.</li>
+      <li>Record at 60 frames a second if you can. Wait two seconds before each move below.</li>
+      <li><b>Turn:</b> snap the right stick fully right and hold it for two full turns or more.</li>
+      <li><b>Look up:</b> look straight down first. Snap the stick fully up and hold until the view stops.</li>
+      <li><b>Aim:</b> hold aim with a 1x sight and turn right for two full turns. Do the same with a 2.5x scope.</li>
     </ol>
-    <p class="note">Any console capture, PC recording or steady phone video of the screen works, at any file size. You can read up to 5 minutes at a time, and anything else in the clip is skipped. Don't move, shoot or change sights during a turn. To make every slider value exact, add a second turn with Horizontal set about 30 higher or lower. MP4 is the safest format.</p>
+    <p class="note">Don't walk, shoot or change sights during a turn. For the most exact numbers, add a second turn with Horizontal about 30 higher or lower.</p>
+    </div><div class="load">
+    <h3>Load the clip</h3>
+    <label class="file">It stays on this computer. Nothing is uploaded. <input id="clip" type="file" accept="video/*,.mkv,.mp4,.mov"></label>
     <div class="row"><label class="pick">Aspect ratio in Siege <select id="shape"><option value="auto" selected>Work it out from the clip</option><option value="1">Auto or 16:9</option><option value="1.111">16:10, stretched</option><option value="1.185">3:2, stretched</option><option value="1.333">4:3, stretched</option><option value="1.422">5:4, stretched</option></select></label></div>
-    <div class="row"><label class="file">Choose a clip <input id="clip" type="file" accept="video/*,.mkv,.mp4,.mov"></label><button id="clip-stop" hidden>Cancel</button><span id="clipmsg" role="status"></span></div>
+    <div class="row"><button id="clip-stop" hidden>Cancel</button><span id="clipmsg" role="status"></span></div>
+    <p class="note">MP4 is the safest format. Any file size works, and anything else in the clip is skipped.</p>
+    </div></div>
     <video id="clipvideo" hidden></video>
     <div id="part" hidden>
-      <p>Long clip: pick the part with your turns. Drag the video to just before the first turn and press <b>Start here</b>, then to just after the last one and press <b>End here</b>.</p>
+      <p>Drag the video to just before your first turn and press <b>Start here</b>. Then drag to just after the last one and press <b>End here</b>.</p>
       <div class="row"><button id="part-from">Start here</button><button id="part-to">End here</button><button id="part-go" class="main">Read this part</button></div>
       <p id="part-text" class="note" role="status"></p>
     </div>
@@ -71,7 +84,7 @@
     </details>
   </div></section>
 
-  <footer class="wrap"><p>Everything stays in this browser. Use Copy link on a result to carry your tests to another computer. This is a fan-made tool, not affiliated with Ubisoft. It has no aim assist, and the recoil is made up rather than copied from a real gun, so confirm the result in the Siege shooting range.</p></footer>
+  <footer class="wrap"><p>Everything stays in this browser. Use Copy link on a result to carry your tests to another computer. This is a fan-made tool, not affiliated with Ubisoft. It has no aim assist, and the recoil is made up, so confirm the result in the Siege shooting range. Fonts: Big Shoulders Stencil and Barlow, under the SIL Open Font License.</p></footer>
 </main>
 
 <div id="game" hidden>
@@ -80,14 +93,14 @@
   <div id="card" role="dialog" aria-modal="true" aria-labelledby="card-t"><h2 id="card-t"></h2><p id="card-p"></p><div class="row"><button id="card-ok" class="main"></button><button id="card-quit">Quit test</button></div></div>
 </div>
 <script>
-// If the page's code can't start, say so, instead of leaving "No controller found" on screen.
+// If the page's code can't start, say so, instead of leaving the controller message on screen.
 (function () {
   var why = '';
-  function tell() { if (window.siegeReady) return; document.getElementById('pad').textContent = 'The site couldn\'t start in this browser. Press Ctrl+F5 to reload it. If this stays, copy this line to Claude: v6, ' + (why || 'no error shown') + ', ' + navigator.userAgent; }
+  function tell() { if (window.siegeReady) return; document.getElementById('pad').textContent = 'The site couldn\'t start in this browser. Press Ctrl+F5 to reload it. If this stays, copy this line to Claude: v7, ' + (why || 'no error shown') + ', ' + navigator.userAgent; }
   addEventListener('error', function (e) { var f = e.target && e.target.tagName === 'SCRIPT' ? 'could not load ' + e.target.src : e.message; if (!f) return; why = why || f + (e.filename ? ' at ' + e.filename.split('/').pop() + ':' + e.lineno : ''); setTimeout(tell, 500); }, true);
   addEventListener('load', function () { setTimeout(tell, 6000); });
 })();
 </script>
 <!-- raise v with every change, so a browser never mixes old and new files -->
-<script type="importmap">{"imports":{"./fit.js":"./fit.js?v=6","./sim.js":"./sim.js?v=6","./measure.js":"./measure.js?v=6","./clip.js":"./clip.js?v=6"}}</script>
-<script type="module" src="app.js?v=6"></script></body></html>
+<script type="importmap">{"imports":{"./fit.js":"./fit.js?v=7","./sim.js":"./sim.js?v=7","./measure.js":"./measure.js?v=7","./clip.js":"./clip.js?v=7"}}</script>
+<script type="module" src="app.js?v=7"></script></body></html>

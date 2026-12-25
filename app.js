@@ -27,10 +27,12 @@ if (location.hash.startsWith('#r=')) {
   } catch { /* damaged link: keep what this browser had */ }
   history.replaceState(null, '', location.pathname);
 }
-for (const f of FIELDS) { if (S.set[f] != null) $(f).value = S.set[f]; $(f).addEventListener('change', () => { read(); drawCal(); drawResult(); }); }
+const SLIDERS = Object.keys(NAMES); S.mine = !!S.mine || SLIDERS.some(k => S.set[k] != null && +S.set[k] !== 50); // mine: these are the player's own values, not the starting ones
+for (const f of FIELDS) { if (S.set[f] != null) $(f).value = S.set[f]; $(f).addEventListener('change', () => { if (SLIDERS.includes(f)) S.mine = true; read(); drawCal(); drawResult(); }); }
 function read() {
   const g = (f, d) => { const e = $(f), v = num(e.value, +e.min || 0, +e.max || 9, d); e.value = v; return v; };
   S.set = { h: g('h', 50), v: g('v', 50), ads1: g('ads1', 50), ads25: g('ads25', 50), dead: g('dead', 5), fov: g('fov', 60), exp: +$('exp').value || 1.6, style: STYLES[$('style').value] ? $('style').value : 'balanced', shape: num($('shape').value, 1, 3, 0) || 'auto' };
+  $('mine').classList.toggle('unset', !S.mine); $('setnote').textContent = S.mine ? 'Copied from Options, Controls. Change them here whenever you change them in Siege.' : 'These are only starting values. Type in yours from Options, Controls.';
   save(); return S.set;
 }
 let memo = {};
@@ -69,18 +71,18 @@ function drawCal() {
   drawKnow();
 }
 const about = c => c.speed ? (c.eye ? 'marked by eye in your clip' : 'measured from your clip') + `, within about ${Math.max(1, Math.ceil(num(c.err, 0, 1, .05) * 100))}%` : 'timed by hand, within about 3%';
-function drawKnow() { // what is measured and what is still a guess
-  const sc = scaleNow(), set = S.set, hips = ['hipA', 'hipB', 'hipC'].map(k => S.cal[k]).filter(c => c?.speed > 0 || c?.sec > 0), h = Math.round(sc.hip(set.h)), r = sc.ramp('h'), rows = [];
-  const add = (name, sure, text) => rows.push(el('div', { className: 'know' + (sure ? ' sure' : '') }, el('b', { textContent: name }), el('span', { textContent: sure ? 'Yours' : 'Borrowed' }), el('p', { textContent: text })));
-  add('Horizontal', hips.length, hips.length ? `${h}° per second at ${set.h}. ${hips.length > 1 ? `Measured at ${hips.map(c => c.slider).sort((p, q) => p - q).join(' and ')}` : cap(about(hips[0]))}.` + (hips.length > 1 ? '' : ' Other values are scaled from this one. A second clip at a very different value makes those exact too.') : 'Taken from one real Siege clip, not from your game.');
-  add('Vertical', sc.timed.v, sc.timed.v ? `${Math.round(sc.vert(set.v))}° per second at ${set.v}. ${cap(about(S.cal.v))}.` : 'Taken from one real Siege clip until yours includes looking up.');
-  for (const k of ['ads1', 'ads25']) add(NAMES[k], sc.timed[k], sc.timed[k] ? `${Math.round(sc.ads(k, set.h, set[k]))}° per second at ${set[k]}. ${cap(about(S.cal[k]))}.` : `Taken from one real Siege clip until yours includes a turn with ${k === 'ads1' ? 'a 1x sight' : 'a 2.5x scope'}.`);
-  add('Speed-up', sc.timed.ramp, !sc.timed.ramp ? 'Taken from one real Siege clip, which reached full speed after 0.18 seconds.' : r.d + r.len < .01 ? 'Your Siege reaches full speed almost at once, and the drills do the same.' : `Your Siege starts at about ${Math.round(r.g0 * 100)}% speed and reaches full speed after ${(r.d + r.len).toFixed(2)} seconds of holding the stick. The drills now do the same.`);
-  add('Stick response', false, 'A clip can\'t show how far you pushed the stick, so partial pushes follow the Stick response setting you pick above.');
+function drawKnow() { // what comes from the player's own game and what is still borrowed
+  const sc = scaleNow(), set = S.set, hips = ['hipA', 'hipB', 'hipC'].map(k => S.cal[k]).filter(c => c?.speed > 0 || c?.sec > 0), r = sc.ramp('h'), rows = [];
+  const add = (name, sure, big, text) => rows.push(el('div', { className: 'know' + (sure ? ' sure' : '') }, el('b', { textContent: name }), el('strong', { textContent: big }), el('p', { textContent: text })));
+  const speed = (name, sure, v, at, c, how) => add(name, sure, sure ? `${Math.round(v)}°` : 'Not yours yet', sure ? `a second at ${at}, ${how || about(c)}.` : 'Using the shared clip for now.');
+  speed('Horizontal', hips.length > 0, sc.hip(set.h), set.h, hips[0], hips.length > 1 && `measured at ${hips.map(c => c.slider).sort((p, q) => p - q).join(' and ')}`);
+  speed('Vertical', sc.timed.v, sc.vert(set.v), set.v, S.cal.v); for (const k of ['ads1', 'ads25']) speed(NAMES[k], sc.timed[k], sc.ads(k, set.h, set[k]), set[k], S.cal[k]);
+  add('Speed-up', sc.timed.ramp, sc.timed.ramp ? r.d + r.len < .01 ? 'Instant' : `${(r.d + r.len).toFixed(2)} s` : 'Not yours yet', sc.timed.ramp ? 'from pushing the stick to full speed, from your clip.' : 'Using the shared clip for now.');
+  add('Stick response', false, 'By feel', 'A clip can\'t show this one. Set it above.');
   const clear = el('button', { textContent: 'Clear measurements', id: 'clear-cal' }); clear.onclick = () => { S.cal = {}; save(); drawCal(); drawResult(); };
   $('know').replaceChildren(...rows, ...(Object.keys(S.cal).length ? [clear] : []));
   const left = [!sc.timed.v && 'vertical', !sc.timed.ads1 && 'ADS 1x', !sc.timed.ads25 && 'ADS 2.5x', !sc.timed.ramp && 'the speed-up'].filter(Boolean);
-  $('calnote').textContent = !hips.length ? 'Turn speeds come from one real Siege clip. Add a clip of your own below to match your game exactly.' : left.length ? `Horizontal is matched to your game. Still from the shared clip: ${left.join(', ')}.` : 'Matched to your game.';
+  $('calnote').textContent = !hips.length ? 'Ready to play. Turn speeds come from one real Siege clip until you add yours below.' : left.length ? `Horizontal is matched to your game. Still using the shared clip for ${left.join(', ')}.` : 'Matched to your game.';
 }
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
@@ -117,33 +119,46 @@ async function readPart(again = null) { // again: frames already read, to be mea
     drawMoves(c, found);
   } catch (e) { failed(e); } finally { reading = null; $('clip').disabled = false; $('clip-stop').hidden = true; video.hidden = !pick; video.controls = pick; $('part').hidden = !pick; }
 }
+const SLOT = { hip: 'h', v: 'v', ads1: 'ads1', ads25: 'ads25' }, nameOf = m => NAMES[SLOT[m.kind]], same = (p, q) => Math.abs(p.speed / q.speed - 1) < .06;
 function drawMoves(c, found) {
   const good = found.filter(m => m.speed), k = found.stretch || 1, base = focalFor(S.set.fov) * k, wide = Math.min(...good.filter(m => m.axis === 'h').map(m => m.view)), hipView = fovFor(wide / k) > S.set.fov * .94 ? wide : base /* nothing is wider than hip fire */, near = x => c.t.reduce((b, v, i) => Math.abs(v - x) < Math.abs(c.t[b] - x) ? i : b, 0);
   const list = good.map(m => { const zoom = m.axis === 'v' ? 1 : m.view / hipView; return { ...m, zoom, a: near(m.markA), b: near(m.markB), kind: m.axis === 'v' ? 'v' : zoom < 1.06 || zoom > 5 ? 'hip' : zoom < 1.7 ? 'ads1' : 'ads25' }; });
-  const same = (p, q) => Math.abs(p.speed / q.speed - 1) < .06, looks = list.filter(m => m.axis === 'v').sort((p, q) => q.speed - p.speed), hips = list.filter(m => m.kind === 'hip');
+  const looks = list.filter(m => m.axis === 'v').sort((p, q) => q.speed - p.speed), hips = list.filter(m => m.kind === 'hip');
   for (const m of looks) if (!same(m, looks[0])) m.kind = 'skip'; // slower looks were made with the stick part way
-  const more = el('button', { textContent: 'Mark a turn myself' }), use = el('button', { className: 'main', id: 'use-clip', textContent: 'Use these measurements' }), box = el('div'), row = el('div', { className: 'row' }, use, more);
-  const put = m => { box.append(moveCard(c, m)); use.hidden = false; }; use.hidden = !list.length; list.forEach(put);
-  more.onclick = () => { const m = { axis: 'h', dir: 1, manual: true, eye: true, a: 0, b: Math.min(c.t.length - 1, 60), kind: 'hip', view: hipView, zoom: 1 }; list.push(m); put(m); box.lastChild.scrollIntoView({ block: 'nearest' }); };
-  use.onclick = () => { const bad = clash(list); if (bad) return say(bad); keepMoves(list); $('moves').replaceChildren(); say('Saved. The drills now turn the way your game does.' + ($('part').hidden ? '' : ' You can read another part of this clip too.')); $('know').scrollIntoView({ block: 'center' }); };
+  for (const m of hips) m.mixed = hips.some(q => !same(m, q)) && (m.speed > Math.min(...hips.map(q => q.speed)) * 1.06 ? 'fast' : 'slow');
+  const more = el('button', { textContent: 'Mark a turn myself' }), use = el('button', { className: 'main', id: 'use-clip', textContent: 'Save these speeds' }), box = el('div'), left = el('span', { role: 'status' }), row = el('div', { className: 'row save' }, left, use, more), out = el('details', {}, el('summary', { textContent: 'Left out' }));
+  const count = () => { const n = list.filter(m => m.kind !== 'skip' && !m.slider).length; left.textContent = !list.length ? '' : n ? `${n} ${n === 1 ? 'number' : 'numbers'} left to type in` : 'All filled in. Save them and you\'re done.'; use.hidden = !list.length; };
+  const typed = m => { for (const q of list) if (q !== m && m.slider && !q.slider && q.kind === m.kind && same(q, m)) q.fill?.(m.slider); count(); }; // the same move at the same speed had the same slider
+  const put = m => (m.kind === 'skip' ? out : box).append(moveCard(c, m, typed)); list.forEach(put); count();
+  more.onclick = () => { const m = { axis: 'h', dir: 1, manual: true, eye: true, a: 0, b: Math.min(c.t.length - 1, 60), kind: 'hip', view: hipView, zoom: 1 }; list.push(m); put(m); count(); box.lastChild.scrollIntoView({ block: 'nearest' }); };
+  use.onclick = () => {
+    const empty = list.find(m => m.kind !== 'skip' && !m.slider && m.speed > 0); if (empty) { say(`Type the ${nameOf(empty)} value first.`); return empty.focus?.(); }
+    const bad = clash(list); if (bad) return say(bad); keepMoves(list); $('moves').replaceChildren(); say('Saved. The drills now turn like your game.' + ($('part').hidden ? '' : ' You can read another part of this clip too.')); $('know').scrollIntoView({ block: 'center' });
+  };
   const why = new Set(found.map(m => m.fail)), tips = [];
   if (!list.length) tips.push(why.has('covered') ? 'The view was mostly covered by the gun or menus.' : found.length ? 'No full turn could be read. Hold the stick fully right for at least two turns, keep the view level, and stand still.' : 'No turning was found in this clip.', 'You can record it again, or mark a turn yourself.');
-  else tips.push(`Found ${list.length} ${list.length === 1 ? 'movement' : 'movements'}. Check what each one was and its slider value.`);
-  if (hips.some(m => !same(m, hips[0]))) tips.push('Your hip fire turns ran at different speeds. If you changed Horizontal between them, type the value each turn was recorded at.');
-  if (list.some(m => m.kind === 'skip')) tips.push('Slower looks up or down are set to "Don\'t use this", because only a full push shows your real vertical speed.');
+  else { const n = list.filter(m => m.kind !== 'skip').length; tips.push(`Found ${n} ${n === 1 ? 'move' : 'moves'} in your clip.`, 'For each one, type what that slider was set to in Siege when you recorded it. That\'s all that\'s left.'); }
   if (k > 1.02 && found.guessed) tips.push('This looks like a 4:3 picture stretched wide, so vertical allows for that. If it isn\'t, set your aspect ratio above.');
   if (c.cut) tips.push('Only the first 5 minutes of that part were read.');
   const f = good.find(m => m.axis === 'h' && m.zoom < 1.06); if (f && Math.abs(f.fov - S.set.fov) > 5) tips.push(`This clip looks like a vertical FOV of about ${Math.round(f.fov)}, but your settings say ${S.set.fov}. Check that box, unless you filmed the screen.`);
   if (good.some(m => m.drift > 12)) tips.push('The view crept up or down during a turn. The result allows for it, but a level turn is more exact.');
-  say(''); $('moves').replaceChildren(el('div', { className: 'tips', role: 'status' }, ...tips.map(t => el('p', { textContent: t }))), box, row);
+  say(''); $('moves').replaceChildren(el('div', { className: 'tips', role: 'status' }, ...tips.map(t => el('p', { textContent: t }))), box, ...(list.some(m => m.kind === 'skip') ? [out] : []), row);
 }
-function moveCard(c, m) {
+function moveCard(c, m, typed) {
   const n = c.t.length - 1, out = el('output'), hint = el('p', { className: 'note' }), pics = el('div', { className: 'pics' }), turns = el('input', { type: 'number', min: 1, max: 20, value: m.turnsUsed = 1 });
   const kind = el('select', {}, ...Object.entries(KIND).filter(([k]) => k === 'skip' || (k === 'v') === (m.axis === 'v')).map(([value, textContent]) => el('option', { value, textContent }))); kind.value = m.kind;
-  const slider = el('input', { type: 'number', min: 1, max: 200 }), fill = () => { m.slider = S.set[m.kind === 'hip' ? 'h' : m.kind] ?? 50; slider.value = m.slider; }; fill();
-  kind.onchange = () => { m.kind = kind.value; if (m.kind !== 'skip') fill(); }; slider.onchange = () => { m.slider = num(slider.value, 1, m.kind.startsWith('ads') ? 200 : 100, m.slider); slider.value = m.slider; };
+  const slider = el('input', { type: 'number', min: 1, max: 200, placeholder: '?' }), word = el('span'), mine = el('button'), help = el('p', { className: 'note' }), ask = el('div', { className: 'ask' }, el('label', {}, word, slider), mine, help), head = el('h4');
+  const now = () => S.set[SLOT[m.kind]], put = v => { m.slider = v; slider.value = v ?? ''; card.className = 'move' + (v || m.kind === 'skip' ? ' ready' : ''); mine.hidden = !!v || !S.mine || !!m.mixed; };
+  m.fill = put; m.focus = () => slider.focus();
+  const label = () => {
+    const skip = m.kind === 'skip'; ask.hidden = skip; if (!skip) { word.textContent = `${nameOf(m)} was set to`; mine.textContent = `It was ${now()}`; }
+    help.textContent = m.mixed ? `You turned ${m.mixed === 'fast' ? 'faster here than in another turn, so Horizontal was higher' : 'slower here than in another turn, so Horizontal was lower'}.` : '';
+    head.textContent = m.manual ? 'Your own marks' : skip ? (m.axis === 'v' ? 'Slow look, stick not fully pushed' : 'Not used') : { hip: 'Hip fire turn', ads1: '1x sight turn', ads25: '2.5x scope turn', v: m.dir < 0 ? 'Look up' : 'Look down' }[m.kind];
+  };
+  kind.onchange = () => { m.kind = kind.value; m.mixed = ''; label(); put(null); typed(m); };
+  slider.onchange = () => { put(slider.value === '' ? null : num(slider.value, 1, m.kind.startsWith('ads') ? 200 : 100, null)); typed(m); }; mine.onclick = () => { put(now()); typed(m); };
   const angle = () => Math.atan(m.line / m.view) * 180 / Math.PI; if (m.axis === 'v') m.line = m.view * Math.tan(m.moved * Math.PI / 180);
-  const tell = () => { out.textContent = m.speed ? `${Math.round(m.speed)}° per second, within about ${Math.max(1, Math.ceil(m.err * 100))}%` : 'Mark both pictures'; };
+  const tell = () => { out.replaceChildren(...(m.speed ? [`${Math.round(m.speed)}°`, el('small', { textContent: `per second, within ${Math.max(1, Math.ceil(m.err * 100))}%` })] : [el('small', { textContent: 'Mark both pictures' })])); };
   const auto = m.manual ? null : { speed: m.speed, err: m.err, ramp: m.ramp, eye: false };
   const byEye = () => { // the pictures were changed by hand: trust the marks
     const s = c.t[m.b] - c.t[m.a], frame = (c.t[n] - c.t[0]) / n; m.eye = true; m.ramp = null;
@@ -154,7 +169,7 @@ function moveCard(c, m) {
     const cv = el('canvas', { width: 480, height: Math.round(480 * c.h / c.w) }), g = cv.getContext('2d'), range = el('input', { type: 'range', min: 0, max: n, step: 1, value: m[key] }), cap = el('span');
     range.setAttribute('aria-label', label);
     const paint = () => { cap.textContent = `${label}, ${c.t[m[key]].toFixed(2)} s`; const want = m[key]; turnQueue = turnQueue.then(async () => {
-      if (want !== m[key] || !cv.isConnected) return; await show(shots, c.t[want]); g.drawImage(shots, 0, 0, cv.width, cv.height); g.strokeStyle = '#d9281e'; g.lineWidth = 2; g.beginPath();
+      if (want !== m[key] || !cv.isConnected) return; await show(shots, c.t[want]); g.drawImage(shots, 0, 0, cv.width, cv.height); g.strokeStyle = '#ff6a2b'; g.lineWidth = 2; g.beginPath();
       if (m.axis === 'h') { g.moveTo(cv.width / 2, 0); g.lineTo(cv.width / 2, cv.height); } else { const y = cv.height * (.5 + (key === 'b' ? -m.dir * m.line : 0)); g.moveTo(0, y); g.lineTo(cv.width, y); } g.stroke();
     }).catch(() => {}); };
     const go = v => { m[key] = clamp(Math.round(v), 0, n); range.value = m[key]; paint(); byEye(); };
@@ -162,17 +177,20 @@ function moveCard(c, m) {
     if (m.axis === 'v' && key === 'b') cv.onclick = e => { const b = cv.getBoundingClientRect(); m.line = Math.max(.01, Math.abs((e.clientY - b.top) / b.height - .5)); paint(); byEye(); };
     queueMicrotask(paint); return el('div', {}, cv, cap, range, el('div', { className: 'row' }, step(-1), step(1)));
   };
-  hint.textContent = m.axis === 'v' ? 'The red line should sit on the same spot in both pictures. If it doesn\'t, click that spot in the second one.' : m.manual ? 'Find a landmark on the red line once the turn is at full speed, then the same landmark after a full turn.' : 'These are one full turn apart, so they should match. If they don\'t, move the second one until they do.';
+  hint.textContent = m.axis === 'v' ? 'The orange line should sit on the same spot in both pictures. If it doesn\'t, click that spot in the second one.' : m.manual ? 'Find a landmark on the orange line once the turn is at full speed, then the same landmark after a full turn.' : 'These are one full turn apart, so they should match. If they don\'t, move the second one until they do.';
   turns.onchange = () => { m.turnsUsed = num(turns.value, 1, 20, 1); byEye(); };
   pics.append(pic('a', 'First'), pic('b', m.axis === 'v' ? 'A moment later' : 'After the turn')); tell();
-  const title = m.manual ? 'Your own marks' : `${m.axis === 'v' ? (m.dir < 0 ? 'Looking up' : 'Looking down') : m.dir > 0 ? 'Turning right' : 'Turning left'} at ${clock(m.start)}` + (m.axis === 'h' ? `, ${m.turns.toFixed(1)} turns` : '');
-  return el('div', { className: 'move' }, el('h4', { textContent: title }), el('div', { className: 'fields' }, el('label', { textContent: 'This was ' }, kind), el('label', { textContent: 'Slider value in Siege ' }, slider), ...(m.manual ? [el('label', { textContent: 'Full turns between ' }, turns)] : [])), out, el('details', { open: !!m.manual }, el('summary', { textContent: 'Check it' }), hint, pics));
+  const when = m.manual ? '' : `At ${clock(m.start)}` + (m.axis === 'h' ? `. One full turn took ${(360 / m.speed).toFixed(2)} s.` : '.');
+  const card = el('div', { className: 'move' }, el('div', {}, head, el('p', { className: 'note', textContent: when })), out, ask, el('details', { open: !!m.manual }, el('summary', { textContent: 'Looks wrong? Check it' }), el('div', { className: 'fields' }, el('label', { textContent: 'This was ' }, kind), ...(m.manual ? [el('label', { textContent: 'Full turns between ' }, turns)] : [])), hint, pics));
+  label(); put(null); return card;
 }
 function clash(list) { // one slider value can't have two speeds
   const used = list.filter(m => m.kind !== 'skip' && m.speed > 0); if (!used.length) return 'Nothing is set to be used yet.';
-  for (const m of used) for (const q of used) if (m.kind === q.kind && m.slider === q.slider && m.speed / q.speed > 1.08) return `${KIND[m.kind]}: two movements say ${m.slider} but ran at ${Math.round(m.speed)}° and ${Math.round(q.speed)}° per second. Correct one slider value, or set one to "Don't use this".`;
+  for (const m of used) for (const q of used) if (m.kind === q.kind && m.slider === q.slider && m.speed / q.speed > 1.08) return `${KIND[m.kind]}: two moves say ${m.slider} but ran at ${Math.round(m.speed)}° and ${Math.round(q.speed)}° per second. Correct one of the numbers, or open Check it and pick "Don't use this".`;
 }
 function keepMoves(list) {
+  const first = kind => list.find(m => m.kind === kind && m.slider)?.slider;
+  if (!S.mine && first('hip')) { for (const [kind, id] of Object.entries(SLOT)) if (first(kind)) $(id).value = first(kind); S.mine = true; read(); } // no settings typed yet: the clip's values are the best start
   const groups = {}; for (const m of list) if (m.kind !== 'skip' && m.speed > 0) (groups[m.kind + '/' + m.slider] ||= []).push(m);
   for (const g of Object.values(groups)) {
     const m = [...g].sort((p, q) => p.err - q.err)[0], r = g.find(q => q.ramp)?.ramp || null; let id = m.kind;
@@ -240,32 +258,44 @@ const pc = $('plot').getContext('2d'), trail = [];
 function drawPlot(i) {
   const c = 320, R = 290, dead = num($('dead').value, 0, 50, 5) / 100; pc.clearRect(0, 0, 640, 640);
   const ring = (r, fill) => { pc.beginPath(); pc.arc(c, c, r, 0, 7); if (fill) { pc.fillStyle = fill; pc.fill(); } else pc.stroke(); };
-  ring(R, '#131517'); pc.strokeStyle = '#4a5055'; pc.lineWidth = 2; ring(R * .75); ring(R * .5); ring(R * .25);
-  pc.beginPath(); pc.moveTo(c - R, c); pc.lineTo(c + R, c); pc.moveTo(c, c - R); pc.lineTo(c, c + R); pc.stroke();
-  ring(R * dead, '#000'); pc.strokeStyle = '#ffd60a'; pc.lineWidth = 3; ring(R * dead);
+  ring(R, 'rgba(13,18,20,.9)'); const push = Math.min(1, Math.hypot(i.x, i.y));
+  if (push > dead) { const a = Math.atan2(i.y, i.x); pc.beginPath(); pc.moveTo(c, c); pc.arc(c, c, R * push, a - .42, a + .42); pc.fillStyle = 'rgba(255,106,43,.2)'; pc.fill(); }
+  pc.strokeStyle = '#45565a'; pc.lineWidth = 2; ring(R * .66); ring(R * .33);
+  pc.beginPath(); for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12, q = k % 6 ? .95 : .84; pc.moveTo(c + Math.cos(a) * R * q, c + Math.sin(a) * R * q); pc.lineTo(c + Math.cos(a) * R, c + Math.sin(a) * R); } pc.stroke();
+  pc.strokeStyle = '#a3afaf'; pc.lineWidth = 4; ring(R);
+  ring(Math.max(R * dead, 1), '#000'); pc.strokeStyle = '#ece8dc'; pc.lineWidth = 3; ring(R * dead);
   trail.push([i.x, i.y]); if (trail.length > 40) trail.shift();
-  pc.lineCap = 'round'; for (let k = 1; k < trail.length; k++) { pc.strokeStyle = `rgba(255,214,10,${k / 60})`; pc.lineWidth = 8; pc.beginPath(); pc.moveTo(c + trail[k - 1][0] * R, c + trail[k - 1][1] * R); pc.lineTo(c + trail[k][0] * R, c + trail[k][1] * R); pc.stroke(); }
-  pc.beginPath(); pc.arc(c + i.x * R, c + i.y * R, 24, 0, 7); pc.fillStyle = '#ffd60a'; pc.fill();
+  pc.lineCap = 'round'; for (let k = 1; k < trail.length; k++) { pc.strokeStyle = `rgba(255,106,43,${k / 60})`; pc.lineWidth = 8; pc.beginPath(); pc.moveTo(c + trail[k - 1][0] * R, c + trail[k - 1][1] * R); pc.lineTo(c + trail[k][0] * R, c + trail[k][1] * R); pc.stroke(); }
+  const x = c + i.x * R, y = c + i.y * R; pc.strokeStyle = '#ff6a2b'; pc.lineWidth = 6; pc.beginPath(); for (const [p, q] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { pc.moveTo(x + p * 10, y + q * 10); pc.lineTo(x + p * 30, y + q * 30); } pc.stroke();
 }
 
 // ---------- 3D range ----------
 let gl = null;
 function buildScene() {
   const r = new T.WebGLRenderer({ canvas: $('view'), antialias: true }); r.setPixelRatio(Math.min(devicePixelRatio, 2));
-  const scene = new T.Scene(); scene.background = new T.Color('#dfe3e2');
+  const scene = new T.Scene(); scene.background = new T.Color('#1b2326');
   const cam = new T.PerspectiveCamera(60, 1, .05, 80); cam.rotation.order = 'YXZ';
-  scene.add(new T.HemisphereLight('#ffffff', '#aab0ae', 2.4)); const sun = new T.DirectionalLight('#ffffff', 1.8); sun.position.set(4, 9, 6); scene.add(sun);
-  // white simulation room with tiled walls, so motion is easy to read
-  const tile = (bg, line, mark) => { const c = el('canvas', { width: 256, height: 256 }), g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, 256, 256); g.strokeStyle = line; g.lineWidth = 5; g.strokeRect(0, 0, 256, 256); if (mark) { g.lineWidth = 2; g.beginPath(); g.moveTo(128, 0); g.lineTo(128, 256); g.moveTo(0, 128); g.lineTo(256, 128); g.stroke(); } const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
-  const W = 28, H = 14, wall = (w, h, tex, p, rot) => { const t = tex.clone(); t.repeat.set(w / 2, h / 2); const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshLambertMaterial({ map: t })); m.position.set(...p); m.rotation.set(...rot); scene.add(m); };
-  const a = tile('#f4f6f5', '#b9c0be', true), f = tile('#c3c9c7', '#939b99', false);
-  for (let i = 0; i < 4; i++) { const q = i * Math.PI / 2; wall(W, H, a, [-Math.sin(q) * W / 2, 0, -Math.cos(q) * W / 2], [0, q, 0]); }
-  wall(W, W, f, [0, -H / 2, 0], [-Math.PI / 2, 0, 0]); wall(W, W, a, [0, H / 2, 0], [Math.PI / 2, 0, 0]);
-  const box = (x, y, z, w, h, d, c) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshLambertMaterial({ color: c })); m.position.set(x, y, z); scene.add(m); };
-  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(x * 12.4, 0, z * 12.4, 1.6, H, 1.6, '#131517');
-  for (const i of [-1, 1]) { box(i * 13.8, -5.2, 0, .5, 3.6, 7, '#565c61'); box(0, -5.2, i * 13.8, 7, 3.6, .5, '#7c8488'); }
+  scene.add(new T.HemisphereLight('#dfe9ea', '#4a5254', 2.1)); const sun = new T.DirectionalLight('#ffe6cc', 1.7); sun.position.set(4, 9, 6); scene.add(sun);
+  // a concrete practice house: cast panels with bolt holes, plywood cover and a painted letter on each wall, so motion is easy to read
+  const paint = (w, h, draw) => { const c = el('canvas', { width: w, height: h }); draw(c.getContext('2d')); const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const slab = (bg, line, bolts) => paint(256, 256, g => {
+    g.fillStyle = bg; g.fillRect(0, 0, 256, 256); let q = 7; const rnd = () => (q = q * 16807 % 2147483647) / 2147483647;
+    for (let i = 0; i < 260; i++) { g.fillStyle = i % 2 ? 'rgba(0,0,0,.05)' : 'rgba(255,255,255,.045)'; const s = 3 + rnd() * 26; g.fillRect(rnd() * 256, rnd() * 256, s, s * (.2 + rnd() * .6)); }
+    g.strokeStyle = line; g.lineWidth = 6; g.strokeRect(0, 0, 256, 256); if (bolts) { g.fillStyle = line; for (const x of [44, 212]) for (const y of [44, 212]) { g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); } }
+  });
+  const wood = paint(256, 256, g => { g.fillStyle = '#a07c4c'; g.fillRect(0, 0, 256, 256); g.strokeStyle = 'rgba(70,45,18,.3)'; g.lineWidth = 2; for (let y = 6; y < 256; y += 13) { g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(80, y + 9, 170, y - 9, 256, y); g.stroke(); } g.strokeStyle = '#4a341a'; g.lineWidth = 6; g.strokeRect(0, 0, 256, 256); });
+  const W = 28, H = 14, wall = (w, h, tex, p, rot) => { const t = tex.clone(); t.repeat.set(w / 3.5, h / 3.5); const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshLambertMaterial({ map: t })); m.position.set(...p); m.rotation.set(...rot); scene.add(m); };
+  const a = slab('#7d8b8e', '#4f5c60', true), f = slab('#4b575a', '#333d40', false), up = slab('#3a4447', '#262e31', false);
+  for (let i = 0; i < 4; i++) {
+    const q = i * Math.PI / 2, on = d => [-Math.sin(q) * (W / 2 - d), 0, -Math.cos(q) * (W / 2 - d)]; wall(W, H, a, on(0), [0, q, 0]);
+    const sign = new T.Mesh(new T.PlaneGeometry(5, 5), new T.MeshBasicMaterial({ transparent: true, opacity: .5, map: paint(256, 256, g => { g.fillStyle = '#20292c'; g.font = '800 250px Stencil, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ABCD'[i], 128, 138); }) })); sign.position.set(...on(.04)); sign.position.y = 4; sign.rotation.y = q; scene.add(sign);
+  }
+  wall(W, W, f, [0, -H / 2, 0], [-Math.PI / 2, 0, 0]); wall(W, W, up, [0, H / 2, 0], [Math.PI / 2, 0, 0]);
+  const box = (x, y, z, w, h, d, c) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshLambertMaterial(c.isTexture ? { map: c } : { color: c })); m.position.set(x, y, z); scene.add(m); };
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(x * 12.4, 0, z * 12.4, 1.6, H, 1.6, '#2a3437');
+  for (const i of [-1, 1]) for (const k of [-1, 0, 1]) { box(i * 13.7, -5.2, k * 3.6, .6, 3.6, 3.5, wood); box(k * 3.6, -5.2, i * 13.7, 3.5, 3.6, .6, wood); }
   // a helmeted head; the red sphere is exactly the hit area
-  const head = new T.Group(), skin = new T.MeshStandardMaterial({ color: '#e0261b', roughness: .55 }), dark = new T.MeshStandardMaterial({ color: '#131517', roughness: .3 });
+  const head = new T.Group(), skin = new T.MeshStandardMaterial({ color: '#ff2a1c', emissive: '#5a0a04', roughness: .55 }), dark = new T.MeshStandardMaterial({ color: '#131517', roughness: .3 });
   head.add(new T.Mesh(new T.SphereGeometry(1, 40, 28), skin));
   const visor = new T.Mesh(new T.SphereGeometry(1.015, 32, 12, Math.PI * .2, Math.PI * .6, Math.PI * .36, Math.PI * .17), dark); head.add(visor);
   scene.add(head); gl = { r, scene, cam, head, skin };
@@ -280,7 +310,7 @@ function render() {
   const t = sim.target; head.visible = !!t;
   if (t) {
     const d = 9, p = t.pitch * D, y = t.yaw * D; head.position.set(Math.sin(y) * Math.cos(p) * d, Math.sin(p) * d, -Math.cos(y) * Math.cos(p) * d);
-    head.scale.setScalar(d * Math.sin(t.r * D)); head.lookAt(0, 0, 0); skin.color.set((t.track || t.spray) && sim.onHead ? '#ffb000' : '#e0261b');
+    head.scale.setScalar(d * Math.sin(t.r * D)); head.lookAt(0, 0, 0); skin.color.set((t.track || t.spray) && sim.onHead ? '#ffe45c' : '#ff2a1c');
   }
   $('game').classList.toggle('scoped', ph === 'ads25'); r.render(scene, cam);
 }
@@ -291,7 +321,7 @@ let ac; const beep = (f, len, vol) => { if (!ac) return; const o = ac.createOsci
 // ---------- running a test ----------
 let sim = null, paused = false, live = null;
 function start(mode) {
-  const set = read(); try { if (!gl) buildScene(); } catch { $('padmsg').textContent = ''; $('pad').textContent = 'This browser has 3D graphics (WebGL) turned off, so the test can\'t run.'; return; }
+  const set = read(); try { if (!gl) buildScene(); } catch (e) { console.error(e); $('padmsg').textContent = ''; $('pad').textContent = 'This browser has 3D graphics (WebGL) turned off, so the test can\'t run.'; return; }
   try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {}
   if (timing) { timing = null; drawCal(); }
   const past = answer(), centre = {}; if (S.tests.length) for (const k in past.raw) if (past.raw[k].speed) centre[k] = past.raw[k].speed; // look around the best so far
@@ -383,27 +413,29 @@ function chart(svg, d, best, cur) {
   const X = s => 14 + (s - x0) / (x1 - x0 || 1) * (w - 28), Y = y => 142 - (y - y0) / (y1 - y0 || 1) * 116;
   const add = (t, a, txt) => { const e = document.createElementNS(ns, t); for (const k in a) e.setAttribute(k, a[k]); if (txt) e.textContent = txt; svg.append(e); };
   svg.replaceChildren(); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', `Score by slider value, best at ${best}`);
-  const a = X(clamp(+d.lo || x0, x0, x1)), b = X(clamp(+d.hi || x1, x0, x1)); add('rect', { x: a, y: 14, width: Math.max(4, b - a), height: 136, fill: '#ffd60a' });
-  add('line', { x1: 0, x2: w, y1: 150, y2: 150, stroke: '#131517', 'stroke-width': 2 });
-  for (const p of d.points) add('circle', { cx: X(+p.s), cy: Y(+p.y), r: 4.5, fill: '#565c61', 'fill-opacity': .55 });
-  add('polyline', { points: d.curve.map(p => `${X(+p.s)},${Y(+p.y)}`).join(' '), fill: 'none', stroke: '#131517', 'stroke-width': 3 });
-  const bx = X(clamp(best, x0, x1)); add('line', { x1: bx, x2: bx, y1: 14, y2: 150, stroke: '#d9281e', 'stroke-width': 3 });
+  const a = X(clamp(+d.lo || x0, x0, x1)), b = X(clamp(+d.hi || x1, x0, x1)); add('rect', { x: a, y: 14, width: Math.max(4, b - a), height: 136, fill: '#ff6a2b', 'fill-opacity': .38 });
+  add('line', { x1: 0, x2: w, y1: 150, y2: 150, stroke: '#14191b', 'stroke-width': 2 });
+  for (const p of d.points) add('circle', { cx: X(+p.s), cy: Y(+p.y), r: 4.5, fill: '#4b5557', 'fill-opacity': .55 });
+  add('polyline', { points: d.curve.map(p => `${X(+p.s)},${Y(+p.y)}`).join(' '), fill: 'none', stroke: '#14191b', 'stroke-width': 3 });
+  const bx = X(clamp(best, x0, x1)); add('line', { x1: bx, x2: bx, y1: 14, y2: 150, stroke: '#b23708', 'stroke-width': 4 });
   const lab = (s, t, w8) => { const x = X(clamp(s, x0, x1)); add('text', { x, y: 170, 'text-anchor': x < 60 ? 'start' : x > w - 60 ? 'end' : 'middle', 'font-size': 14, 'font-weight': w8 }, t); };
   lab(best, `best ${best}`, 700); if (Math.abs(X(clamp(cur, x0, x1)) - bx) > 90) lab(cur, `now ${cur}`, 400);
-  add('text', { x: 0, y: 8, 'font-size': 13, fill: '#565c61' }, 'Higher is better aim');
+  add('text', { x: 0, y: 8, 'font-size': 13, class: 'cap' }, 'Higher is better aim');
 }
 let rw; addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(() => !sim && drawResult(), 150); });
 
 // ---------- main loop ----------
+const HELLO = 'Click anywhere on this page, then press A on your controller.'; let clicked = 0; addEventListener('pointerdown', () => { if (!had) clicked = performance.now(); });
 let last = performance.now(), had; // had: the controller shown now, not known yet
 function frame(now) {
   requestAnimationFrame(frame); const dt = (now - last) / 1000; last = now;
   const p = getPad(), name = p ? p.id.replace(/\(.*?\)/g, '').trim() || 'Controller' : null;
   if (name !== had) {
-    had = name; $('pad').textContent = p ? `${name} connected` : 'No controller found. Plug it in or pair it, then press any button.';
+    had = name; $('pad').textContent = p ? `${name} connected` : HELLO; $('pad').className = 'status' + (p ? ' on' : ''); clicked = 0;
     for (const b of ['go-full', 'go-quick', 'go-range', 'drift', 'remap', 'go-check']) if ($(b)) $(b).disabled = !p;
     if (!p) { job = null; pause('Controller disconnected'); } else if (p.mapping !== 'standard' && S.map?.id !== p.id) $('padmsg').textContent = 'This browser doesn\'t recognise your controller\'s layout. Use Remap if the stick picture looks wrong.';
   }
+  if (!p && clicked && now - clicked > 6000) { clicked = 0; $('pad').textContent = 'Still nothing? Check the controller is plugged in or paired, then press A again.'; }
   const i = p ? readPad(p) : { x: 0, y: 0, fire: false, ads: false };
   const a = edge(p, 0), menu = edge(p, 9), up = edge(p, 12), down = edge(p, 13), left = edge(p, 14), right = edge(p, 15);
   if (!sim) { if (job && p) runJob(p); drawPlot(i); return; }

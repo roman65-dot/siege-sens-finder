@@ -1,0 +1,8 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Drill check with a pretend controller</title>
+<!-- For checking the look of the drills in a browser that has no controller. It opens the real page with a made-up one that sways and fires. -->
+<script>
+const pad = { index: 0, id: 'Pretend controller', mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+const set = (i, on) => { pad.buttons[i] = { pressed: on, value: +on }; };
+navigator.getGamepads = () => { const t = performance.now() / 1000; pad.axes[2] = Math.sin(t * .9) * .32; pad.axes[3] = Math.cos(t * .7) * .14; set(7, t % 2 < .3); set(0, t % 5 < .1); return [pad]; };
+fetch('../index.html', { cache: 'no-store' }).then(r => r.text()).then(h => { document.open(); document.write(h.replace('<head>', '<head><base href="../">')); document.close(); });
+</script>
