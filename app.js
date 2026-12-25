@@ -142,7 +142,7 @@ function drawMoves(c, found) {
   if (c.cut) tips.push('Only the first 5 minutes of that part were read.');
   const f = good.find(m => m.axis === 'h' && m.zoom < 1.06); if (f && Math.abs(f.fov - S.set.fov) > 5) tips.push(`This clip looks like a vertical FOV of about ${Math.round(f.fov)}, but your settings say ${S.set.fov}. Check that box, unless you filmed the screen.`);
   if (good.some(m => m.drift > 12)) tips.push('The view crept up or down during a turn. The result allows for it, but a level turn is more exact.');
-  say(''); $('moves').replaceChildren(el('div', { className: 'tips', role: 'status' }, ...tips.map(t => el('p', { textContent: t }))), box, ...(list.some(m => m.kind === 'skip') ? [out] : []), row);
+  say(''); $('moves').replaceChildren(el('div', { className: 'tips', role: 'status' }, ...tips.map(t => el('p', { textContent: t }))), box, ...(list.some(m => m.kind === 'skip') ? [out] : []), row); $('moves').scrollIntoView({ block: 'start' });
 }
 function moveCard(c, m, typed) {
   const n = c.t.length - 1, out = el('output'), hint = el('p', { className: 'note' }), pics = el('div', { className: 'pics' }), turns = el('input', { type: 'number', min: 1, max: 20, value: m.turnsUsed = 1 });
