@@ -87,19 +87,19 @@ const video = $('clipvideo'), KIND = { hip: 'Turning, hip fire', ads1: 'Turning,
 let reading = null, turnQueue = Promise.resolve();
 const say = t => { $('clipmsg').textContent = t; };
 const shots = el('video'), clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; // shots: a second copy, only for the check pictures
-let part = [0, 0];
+let part = [0, 0], clipName = '';
 const failed = e => { say(e.message === 'stop' ? 'Cancelled.' : e.message === 'unreadable' ? 'This browser can\'t play that clip. Try Chrome or Edge. If OBS saved it as MKV, use File, Remux Recordings in OBS to turn it into an MP4.' : e.message === 'slow' ? 'The clip took too long to open. Try again, or save it as an MP4.' : 'Something went wrong while reading the clip. Try a shorter part.'); if (!['stop', 'unreadable', 'slow'].includes(e.message)) console.error(e); };
 $('clip-stop').onclick = () => { if (reading) reading.stop = true; };
 $('clip').onchange = async () => {
   const file = $('clip').files[0]; if (!file || reading) return;
   $('moves').replaceChildren(); $('part').hidden = true; video.hidden = false; say('Opening the clip…');
   try { await openClip(file, video); } catch (e) { video.hidden = true; $('clip').value = ''; return failed(e); }
-  shots.muted = true; shots.preload = 'auto'; shots.src = video.src; $('clip').value = '';
+  shots.muted = true; shots.preload = 'auto'; shots.src = video.src; $('clip').value = ''; clipName = file.name;
   const long = Number.isFinite(video.duration) ? video.duration : 0; part = [0, long || LONGEST]; if (long <= 45) return readPart();
   video.controls = true; $('part').hidden = false; say(''); tellPart();
 };
 function tellPart() {
-  const long = part[1] - part[0]; $('part-text').textContent = `Reading from ${clock(part[0])} to ${clock(part[1])}. ` + (long > LONGEST ? 'Only the first 5 minutes of that will be read, so set a closer start or end.' : `This takes about as long as playing it, ${clock(long)}.`);
+  const long = part[1] - part[0]; $('part-text').textContent = `${clipName}: reading from ${clock(part[0])} to ${clock(part[1])}. ` + (long > LONGEST ? 'Only the first 5 minutes of that will be read, so set a closer start or end.' : `This takes about as long as playing it, ${clock(long)}.`);
 }
 $('part-from').onclick = () => { part[0] = video.currentTime; if (part[1] <= part[0] + 1) part[1] = Number.isFinite(video.duration) ? video.duration : part[0] + LONGEST; tellPart(); };
 $('part-to').onclick = () => { if (video.currentTime > part[0] + 1) part[1] = video.currentTime; tellPart(); };
