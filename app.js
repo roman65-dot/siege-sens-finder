@@ -82,7 +82,7 @@ function drawKnow() { // what comes from the player's own game and what is still
   const clear = el('button', { textContent: 'Clear measurements', id: 'clear-cal' }); clear.onclick = () => { S.cal = {}; save(); drawCal(); drawResult(); };
   $('know').replaceChildren(...rows, ...(Object.keys(S.cal).length ? [clear] : []));
   const left = [!sc.timed.v && 'vertical', !sc.timed.ads1 && 'ADS 1x', !sc.timed.ads25 && 'ADS 2.5x', !sc.timed.ramp && 'the speed-up'].filter(Boolean);
-  $('calnote').textContent = !hips.length ? 'Ready to play. Turn speeds come from one real Siege clip until you add yours below.' : left.length ? `Horizontal is matched to your game. Still using the shared clip for ${left.join(', ')}.` : 'Matched to your game.';
+  $('calnote').textContent = !hips.length ? 'Turn speeds come from one real Siege clip until you add your own below.' : left.length ? `Horizontal is matched to your game. Still using the shared clip for ${left.join(', ')}.` : 'Matched to your game.';
 }
 const cap = s => s[0].toUpperCase() + s.slice(1);
 

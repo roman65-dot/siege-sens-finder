@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#0d1214">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230d1214'/%3E%3Cpath d='M16 3v9M16 20v9M3 16h9M20 16h9' stroke='%23ff6a2b' stroke-width='4'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/stencil-800.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=7"></head><body>
+<link rel="stylesheet" href="style.css?v=8"></head><body>
 
 <main id="setup">
   <section class="top">
@@ -96,11 +96,11 @@
 // If the page's code can't start, say so, instead of leaving the controller message on screen.
 (function () {
   var why = '';
-  function tell() { if (window.siegeReady) return; document.getElementById('pad').textContent = 'The site couldn\'t start in this browser. Press Ctrl+F5 to reload it. If this stays, copy this line to Claude: v7, ' + (why || 'no error shown') + ', ' + navigator.userAgent; }
+  function tell() { if (window.siegeReady) return; document.getElementById('pad').textContent = 'The site couldn\'t start in this browser. Press Ctrl+F5 to reload it. If this stays, copy this line to Claude: v8, ' + (why || 'no error shown') + ', ' + navigator.userAgent; }
   addEventListener('error', function (e) { var f = e.target && e.target.tagName === 'SCRIPT' ? 'could not load ' + e.target.src : e.message; if (!f) return; why = why || f + (e.filename ? ' at ' + e.filename.split('/').pop() + ':' + e.lineno : ''); setTimeout(tell, 500); }, true);
   addEventListener('load', function () { setTimeout(tell, 6000); });
 })();
 </script>
 <!-- raise v with every change, so a browser never mixes old and new files -->
-<script type="importmap">{"imports":{"./fit.js":"./fit.js?v=7","./sim.js":"./sim.js?v=7","./measure.js":"./measure.js?v=7","./clip.js":"./clip.js?v=7"}}</script>
-<script type="module" src="app.js?v=7"></script></body></html>
+<script type="importmap">{"imports":{"./fit.js":"./fit.js?v=8","./sim.js":"./sim.js?v=8","./measure.js":"./measure.js?v=8","./clip.js":"./clip.js?v=8"}}</script>
+<script type="module" src="app.js?v=8"></script></body></html>
