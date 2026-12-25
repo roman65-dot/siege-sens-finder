@@ -11,6 +11,8 @@ const num = (v, lo, hi, d) => Number.isFinite(+v) && v !== '' && v !== null ? cl
 // ---------- saved state ----------
 let S = { set: {}, cal: {}, map: null, tests: [], check: null, result: null }; // result: one saved by the first version of this site
 try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY)) }; } catch {}
+const plain = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {}; // saved data can be old or damaged: never let it stop the page
+S.set = plain(S.set); S.cal = plain(S.cal);
 const cleanTests = a => (Array.isArray(a) ? a : []).filter(t => t?.obs && t.current && Number.isFinite(t.id) && typeof t.feel === 'string').map(t => ({
   id: t.id, mode: t.mode === 'full' ? 'full' : 'quick', feel: t.feel, ramp: { g0: num(t.ramp?.g0, 0, 1, 1), d: num(t.ramp?.d, 0, 2, 0), len: num(t.ramp?.len, 0, 2, 0) }, current: Object.fromEntries(Object.keys(NAMES).map(k => [k, num(t.current[k], 1, 200, 50)])),
   obs: Object.fromEntries(Object.keys(NAMES).filter(k => Array.isArray(t.obs[k])).map(k => [k, t.obs[k].filter(o => Array.isArray(o) && o.every(Number.isFinite) && o[0] > 0 && KINDS[o[2]])]).filter(([, a]) => a.length > 5))
@@ -20,7 +22,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch
 if (location.hash.startsWith('#r=')) {
   try {
     const q = JSON.parse(atob(decodeURIComponent(location.hash.slice(3))));
-    S.set = q.set || {}; S.cal = q.cal || {}; S.result = q.result || S.result;
+    S.set = plain(q.set); S.cal = plain(q.cal); S.result = q.result || S.result;
     S.tests = [...new Map([...S.tests, ...cleanTests(q.tests)].map(t => [t.id, t])).values()].sort((a, b) => a.id - b.id).slice(-20); save(); // tests already here are kept
   } catch { /* damaged link: keep what this browser had */ }
   history.replaceState(null, '', location.pathname);
@@ -330,8 +332,14 @@ addEventListener('blur', () => pause()); document.addEventListener('visibilitych
 
 // ---------- result ----------
 const LABEL = { strong: 'Clear result', fair: 'Fairly clear', weak: 'Not clear yet' };
-function drawResult() {
-  const R = answer(), box = $('results'), check = S.tests.length ? S.check : S.check || R?.check; if (!R?.best || !R.detail) { box.hidden = true; return; }
+function drawResult() { // a result that can't be drawn must not take the controller down with it
+  try { paintResult(); } catch (e) {
+    console.error(e); const redo = el('button', { textContent: 'Clear saved results' }); redo.onclick = () => { S.tests = []; S.check = S.result = null; save(); drawResult(); };
+    $('results').hidden = false; $('results').replaceChildren(el('h2', { textContent: 'Your saved result couldn\'t be shown' }), el('p', { textContent: 'The tests still work. Clearing the saved results fixes this.' }), redo);
+  }
+}
+function paintResult() {
+  const R = answer(), box = $('results'), N = S.tests.length, check = N ? S.check : S.check || R?.check; if (!R?.best || !R.detail) { box.hidden = true; return; }
   box.hidden = false; const n = (v, d = 0) => Math.round(num(v, 0, 999, d));
   const rows = Object.keys(NAMES).filter(k => R.detail[k]).map(k => {
     const d = R.detail[k], b = n(R.best[k]), c = n(R.current[k]), lines = [];
@@ -345,7 +353,7 @@ function drawResult() {
     const row = el('div', { className: 'res' }, el('div', {}, el('h3', { textContent: NAMES[k] }), el('div', { className: 'num', textContent: b }), el('div', { className: 'was', textContent: b === c ? 'Same as you use now' : `You use ${c} now` })), el('div', {}, svg, ...lines.map(t => el('p', { textContent: t }))));
     queueMicrotask(() => chart(svg, d, b, c)); return row;
   });
-  const head = [el('h2', { textContent: 'Your best Siege settings' })], N = S.tests.length;
+  const head = [el('h2', { textContent: 'Your best Siege settings' })];
   if (N) {
     const pick = el('select', { id: 'style2' }, ...Object.entries(STYLES).map(([value, q]) => el('option', { value, textContent: q.name }))); pick.value = S.set.style; pick.onchange = () => { $('style').value = pick.value; read(); drawResult(); $('style2').focus(); };
     const clear = Object.values(R.detail).every(d => d.confidence === 'strong');
@@ -385,7 +393,7 @@ function chart(svg, d, best, cur) {
 let rw; addEventListener('resize', () => { clearTimeout(rw); rw = setTimeout(() => !sim && drawResult(), 150); });
 
 // ---------- main loop ----------
-let last = performance.now(), had = null;
+let last = performance.now(), had; // had: the controller shown now, not known yet
 function frame(now) {
   requestAnimationFrame(frame); const dt = (now - last) / 1000; last = now;
   const p = getPad(), name = p ? p.id.replace(/\(.*?\)/g, '').trim() || 'Controller' : null;
@@ -411,4 +419,6 @@ function frame(now) {
   $('hud-r').textContent = sim.mode === 'range' ? 'D-pad changes sensitivity. Menu to leave.' : `${Math.round(sim.progress * 100)}% done`;
   $('bar').style.width = sim.progress * 100 + '%'; render();
 }
-read(); drawCal(); drawResult(); requestAnimationFrame(frame);
+requestAnimationFrame(frame); read(); window.siegeReady = true; // tells index.html that the page started
+try { drawCal(); } catch (e) { console.error(e); S.cal = {}; drawCal(); }
+drawResult();

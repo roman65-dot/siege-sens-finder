@@ -5,7 +5,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffd60a'/%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' stroke='%23131517' stroke-width='4'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=4"></head><body>
+<link rel="stylesheet" href="style.css?v=5"></head><body>
 
 <main id="setup">
   <section class="top"><div class="wrap two">
@@ -78,6 +78,15 @@
   <div id="hud"><span id="hud-l"></span><span id="hud-r"></span><i id="bar"></i></div>
   <div id="card" role="dialog" aria-modal="true" aria-labelledby="card-t"><h2 id="card-t"></h2><p id="card-p"></p><div class="row"><button id="card-ok" class="main"></button><button id="card-quit">Quit test</button></div></div>
 </div>
+<script>
+// If the page's code can't start, say so, instead of leaving "No controller found" on screen.
+(function () {
+  var why = '';
+  function tell() { if (window.siegeReady) return; document.getElementById('pad').textContent = 'The site couldn\'t start in this browser. Press Ctrl+F5 to reload it. If this stays, copy this line to Claude: v5, ' + (why || 'no error shown') + ', ' + navigator.userAgent; }
+  addEventListener('error', function (e) { var f = e.target && e.target.tagName === 'SCRIPT' ? 'could not load ' + e.target.src : e.message; if (!f) return; why = why || f + (e.filename ? ' at ' + e.filename.split('/').pop() + ':' + e.lineno : ''); setTimeout(tell, 500); }, true);
+  addEventListener('load', function () { setTimeout(tell, 6000); });
+})();
+</script>
 <!-- raise v with every change, so a browser never mixes old and new files -->
-<script type="importmap">{"imports":{"./fit.js":"./fit.js?v=4","./sim.js":"./sim.js?v=4","./measure.js":"./measure.js?v=4","./clip.js":"./clip.js?v=4"}}</script>
-<script type="module" src="app.js?v=4"></script></body></html>
+<script type="importmap">{"imports":{"./fit.js":"./fit.js?v=5","./sim.js":"./sim.js?v=5","./measure.js":"./measure.js?v=5","./clip.js":"./clip.js?v=5"}}</script>
+<script type="module" src="app.js?v=5"></script></body></html>
