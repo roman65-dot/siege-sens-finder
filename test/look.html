@@ -4,11 +4,12 @@
 const pad = { index: 0, id: 'Pretend controller', mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
 const set = (i, on) => { pad.buttons[i] = { pressed: on, value: +on }; };
 navigator.getGamepads = () => { const t = performance.now() / 1000; pad.axes[2] = Math.sin(t * .9) * .32; pad.axes[3] = Math.cos(t * .7) * .14; set(7, t % 2 < .3); set(0, t % 5 < .1); return [pad]; };
-if (location.search === '?results' && !localStorage['siege-sens-v1']) { // two made-up tests, only where nothing is saved yet
+const kept = {}; Object.defineProperty(window, 'localStorage', { value: { getItem: k => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } } }); // never touches what a visitor has saved
+if (location.search.startsWith('?results')) { // two made-up tests
   const speeds = [250, 340, 460, 620, 840], cur = { h: 50, v: 50, ads1: 50, ads25: 50 };
   const rows = (peak, share, kinds) => [0, 1].flatMap(rep => speeds.flatMap((s, i) => kinds.map(k => { const off = Math.log2(s * share / peak); return [s * share, 2.1 - .75 * off ** 2 + ((i + rep + k) % 2 ? .06 : -.06), k, ...(k ? [] : [Math.max(0, .18 * off + .12)])]; })));
   const test = (day, j) => ({ id: Date.now() - day * 864e5, mode: 'full', current: cur, feel: '5/1.6/0.0/0.0/0.2', ramp: { g0: 0, d: 0, len: .18 }, obs: { h: rows(430 * j, 1, [0, 1]), v: rows(300 * j, .8, [0, 1]), ads1: rows(260 * j, .6, [0, 1, 2]), ads25: rows(120 * j, .25, [0, 1, 2]) } });
-  localStorage['siege-sens-v1'] = JSON.stringify({ set: { ...cur, dead: 5, fov: 60, exp: 1.6, style: 'balanced', shape: 'auto' }, cal: {}, tests: [test(1, 1.03), test(0, .97)] });
+  kept['siege-sens-v1'] = JSON.stringify({ set: { ...cur, dead: 5, fov: 60, exp: 1.6, style: 'balanced', shape: 'auto' }, cal: {}, tests: [test(1, 1.03), test(0, .97)] });
 }
 fetch('../index.html', { cache: 'no-store' }).then(r => r.text()).then(h => { document.open(); document.write(h.replace('<head>', '<head><base href="../">')); document.close(); });
 </script>
