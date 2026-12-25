@@ -15,16 +15,18 @@ export function room(seed = 1, twin = false) { // twin: opposite walls look near
   }
   return P;
 }
-// script: [{ do: 'wait'|'h'|'v', time, speed, ramp, fov, drift, from }]; every push starts from rest
+// script: [{ do: 'wait'|'h'|'v'|'look'|'spray'|'menu', time, speed, ramp, fov, drift, from }]; every push starts from rest
+// look: gentle wandering, spray: recoil kicks being pulled back down, menu: the options screen covers the view
 export function pose(script, t) {
-  let yaw = 0, pitch = 0, fov = 60, ads = false;
+  let yaw = 0, pitch = 0, fov = 60, ads = false, menu = false;
   for (const s of script) {
     if (s.fov) fov = s.fov; if (s.ads != null) ads = s.ads; if (s.from != null) pitch = s.from;
     const q = Math.min(t, s.time), a = (s.speed || 0) * rampTurned(s.ramp || INSTANT, q);
     if (s.do === 'h') { yaw += a; pitch += a * (s.drift || 0); } if (s.do === 'v') pitch = Math.max(-85, Math.min(85, pitch + a));
-    if (t <= s.time) break; t -= s.time;
+    if (s.do === 'look') { yaw += 25 * Math.sin(q * 1.9) * Math.sin(q * .7); pitch += 9 * Math.sin(q * 1.3); } if (s.do === 'spray') { pitch += 3 * (1 - Math.exp(-q * 3)) + .5 * Math.abs(Math.sin(q * 42)); yaw += 1.2 * Math.sin(q * 6); }
+    menu = s.do === 'menu'; if (t <= s.time) break; t -= s.time;
   }
-  return { yaw, pitch, fov, ads };
+  return { yaw, pitch, fov, ads, menu, t };
 }
 export function clip(script, { fps = 60, w = 160, h = 90, pano = room(), noise = 3, seed = 5, blur = 3, aa = 2, drop = 0, twice = false } = {}) {
   const r = rng(seed), total = script.reduce((s, q) => s + q.time, 0), frames = [], ts = [], half = h / 2, S = 1 / (blur * aa * aa);
@@ -38,10 +40,11 @@ export function clip(script, { fps = 60, w = 160, h = 90, pano = room(), noise =
         const q = ((lon / 360 + .5) % 1 + 1) % 1; acc[y * w + x] += pano[Math.min(PH - 1, Math.floor((.5 - lat / Math.PI) * PH)) * PW + Math.floor(q * PW)] * S;
       }
     }
-    const ads = pose(script, t).ads;
+    const { ads, menu, t: into } = pose(script, t);
+    if (menu) for (let i = 0; i < acc.length; i++) { const y = Math.floor(i / w), row = Math.floor(y / 9); acc[i] = 30 + (row === Math.floor(into * 1.5) % 9 ? 90 : 0) + (y % 9 > 3 && i % w > 20 && i % w < 60 + row * 5 && (i * 7) % 5 < 3 ? 120 : 0); }
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const nx = x / w, ny = y / h; let v = acc[y * w + x];
-      if (ads ? Math.abs(nx - .5) < .1 + (ny - .5) * .5 && ny > .53 || Math.abs(Math.hypot((nx - .5) * w / h, ny - .5) - .3) < .03 : nx > .58 && ny > .55 && nx + ny > 1.3) v = 45 + 25 * Math.sin(nx * 60) * Math.sin(ny * 40); // gun or sight
+      if (menu) ; else if (ads ? Math.abs(nx - .5) < .1 + (ny - .5) * .5 && ny > .53 || Math.abs(Math.hypot((nx - .5) * w / h, ny - .5) - .3) < .03 : nx > .58 && ny > .55 && nx + ny > 1.3) v = 45 + 25 * Math.sin(nx * 60) * Math.sin(ny * 40); // gun or sight
       if (ny > .9 && nx < .2 || ny < .07 && Math.abs(nx - .5) < .12) v = (Math.floor(x / w * 80) & 1) ? 235 : 60; // HUD
       v += (r() + r() - 1) * noise; F[y * w + x] = v < 0 ? 0 : v > 255 ? 255 : v;
     }

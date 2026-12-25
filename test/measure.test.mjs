@@ -18,6 +18,12 @@ test('aiming through a 2.5x scope at 30 frames a second', async () => {
 test('a slanted stick that makes the view creep up, and dropped frames', async () => {
   const [m] = await analyse(clip([W(1), H(3.2, 240, { ramp: R, drift: .05 }), W(1)], { drop: .04, pano: room(7) })); close(m.speed, 240, .004, 'turn'); assert.ok(m.drift > 8);
 });
+test('one long clip with turns, menus, wandering, spray and flicks mixed in', async () => {
+  const f25 = fovFor(focalFor(60) * 2.5), quick = [H(.25, 200), W(.4), H(.3, -200), W(.4), H(.2, 200), W(.5)];
+  const c = clip([W(.7), H(4.2, 200, { ramp: R }), W(.7), { do: 'look', time: 3 }, V(1.6, -60), W(.6), V(1.9, 130, { ramp: R }), W(.6), { do: 'menu', time: 2.5 }, W(.7, { from: 0 }), H(3.4, 290, { ramp: R }), W(.7), ...quick, W(.6, { fov: 54, ads: true }), H(5, 120, { ramp: R }), W(.6), { do: 'spray', time: 2 }, W(.6, { fov: f25 }), H(12, 50, { ramp: R }), W(.7)], { fps: 30 });
+  const all = await analyse(c), h = all.filter(m => m.axis === 'h' && m.speed), v = all.filter(m => m.axis === 'v' && m.speed).map(m => m.speed);
+  assert.equal(h.length, 4); [200, 290, 120, 50].forEach((s, i) => close(h[i].speed, s, .004, 'turn ' + i)); close(Math.max(...v), 130, .03, 'vertical'); assert.ok(v.every(s => s < 135));
+});
 test('less than a full turn is refused, not guessed', async () => {
   const found = await analyse(clip([W(1), H(1.2, 200), W(1)])); assert.ok(found.length && found.every(m => !m.speed));
 });

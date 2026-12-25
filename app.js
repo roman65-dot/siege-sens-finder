@@ -2,7 +2,7 @@ import * as T from './vendor/three.module.min.js';
 import { makeScale, shape, clamp, refit, mean, combine, STYLES, KINDS } from './fit.js';
 import { Sim, PHASES } from './sim.js';
 import { analyse, focalFor, fovFor } from './measure.js';
-import { openClip, readFrames, show } from './clip.js';
+import { openClip, readFrames, show, LONGEST } from './clip.js';
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const KEY = 'siege-sens-v1', FIELDS = ['h', 'v', 'ads1', 'ads25', 'dead', 'fov', 'exp', 'style'], NAMES = { h: 'Horizontal', v: 'Vertical', ads1: 'ADS 1x', ads25: 'ADS 2.5x' };
@@ -86,31 +86,49 @@ const cap = s => s[0].toUpperCase() + s.slice(1);
 const video = $('clipvideo'), KIND = { hip: 'Turning, hip fire', ads1: 'Turning, 1x sight', ads25: 'Turning, 2.5x scope', v: 'Looking up or down, hip fire', skip: 'Don\'t use this' };
 let reading = null, turnQueue = Promise.resolve();
 const say = t => { $('clipmsg').textContent = t; };
+const shots = el('video'), clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; // shots: a second copy, only for the check pictures
+let part = [0, 0];
+const failed = e => { say(e.message === 'stop' ? 'Cancelled.' : e.message === 'unreadable' ? 'This browser can\'t play that clip. Try Chrome or Edge. If OBS saved it as MKV, use File, Remux Recordings in OBS to turn it into an MP4.' : e.message === 'slow' ? 'The clip took too long to open. Try again, or save it as an MP4.' : 'Something went wrong while reading the clip. Try a shorter part.'); if (!['stop', 'unreadable', 'slow'].includes(e.message)) console.error(e); };
 $('clip-stop').onclick = () => { if (reading) reading.stop = true; };
 $('clip').onchange = async () => {
-  const file = $('clip').files[0]; if (!file || reading) return; const me = reading = { stop: false };
-  $('clip').disabled = true; $('clip-stop').hidden = false; $('moves').replaceChildren(); video.hidden = false; await turnQueue;
+  const file = $('clip').files[0]; if (!file || reading) return;
+  $('moves').replaceChildren(); $('part').hidden = true; video.hidden = false; say('Opening the clip…');
+  try { await openClip(file, video); } catch (e) { video.hidden = true; $('clip').value = ''; return failed(e); }
+  shots.muted = true; shots.preload = 'auto'; shots.src = video.src; $('clip').value = '';
+  const long = Number.isFinite(video.duration) ? video.duration : 0; part = [0, long || LONGEST]; if (long <= 45) return readPart();
+  video.controls = true; $('part').hidden = false; say(''); tellPart();
+};
+function tellPart() {
+  const long = part[1] - part[0]; $('part-text').textContent = `Reading from ${clock(part[0])} to ${clock(part[1])}. ` + (long > LONGEST ? 'Only the first 5 minutes of that will be read, so set a closer start or end.' : `This takes about as long as playing it, ${clock(long)}.`);
+}
+$('part-from').onclick = () => { part[0] = video.currentTime; if (part[1] <= part[0] + 1) part[1] = Number.isFinite(video.duration) ? video.duration : part[0] + LONGEST; tellPart(); };
+$('part-to').onclick = () => { if (video.currentTime > part[0] + 1) part[1] = video.currentTime; tellPart(); };
+$('part-go').onclick = () => readPart();
+async function readPart() {
+  if (reading) return; const me = reading = { stop: false }, pick = !$('part').hidden;
+  $('clip').disabled = true; $('part').hidden = true; $('clip-stop').hidden = false; $('moves').replaceChildren(); video.controls = false; video.hidden = false; video.pause();
   try {
-    say('Opening the clip…'); await openClip(file, video);
-    const c = await readFrames(video, p => say(`Reading the clip, ${Math.round(p * 100)}%. Keep this tab open.`), () => me.stop); if (me.stop) return say('Cancelled.');
-    video.hidden = true; say('Measuring…');
+    const c = await readFrames(video, { from: part[0], to: part[1], tick: p => say(`Reading the clip, ${Math.round(p * 100)}%. Keep this tab open.`), stop: () => me.stop }); if (me.stop) throw new Error('stop');
+    say('Measuring…');
     const found = await analyse(c, { fov: S.set.fov, tick: async p => { say(`Measuring, ${Math.round(p * 100)}%.`); await new Promise(r => setTimeout(r)); if (me.stop) throw new Error('stop'); } });
     drawMoves(c, found);
-  } catch (e) {
-    say(e.message === 'stop' ? 'Cancelled.' : e.message === 'unreadable' ? 'This browser can\'t play that clip. Save it as an MP4 (H.264), or try Chrome or Edge.' : e.message === 'slow' ? 'The clip took too long to open. Try a shorter one, or save it as an MP4.' : 'Something went wrong while reading the clip. Try a shorter one.'); if (!['stop', 'unreadable', 'slow'].includes(e.message)) console.error(e);
-  } finally { reading = null; $('clip').disabled = false; $('clip').value = ''; $('clip-stop').hidden = true; video.hidden = true; }
-};
+  } catch (e) { failed(e); } finally { reading = null; $('clip').disabled = false; $('clip-stop').hidden = true; video.hidden = !pick; video.controls = pick; $('part').hidden = !pick; }
+}
 function drawMoves(c, found) {
   const good = found.filter(m => m.speed), base = focalFor(S.set.fov), wide = Math.min(...good.filter(m => m.axis === 'h').map(m => m.view)), hipView = Math.abs(fovFor(wide) - S.set.fov) < S.set.fov * .06 ? wide : base, near = x => c.t.reduce((b, v, i) => Math.abs(v - x) < Math.abs(c.t[b] - x) ? i : b, 0);
   const list = good.map(m => { const zoom = m.view / hipView; return { ...m, zoom, a: near(m.markA), b: near(m.markB), kind: m.axis === 'v' ? 'v' : zoom < 1.06 || zoom > 5 ? 'hip' : zoom < 1.7 ? 'ads1' : 'ads25' }; });
+  const same = (p, q) => Math.abs(p.speed / q.speed - 1) < .06, looks = list.filter(m => m.axis === 'v').sort((p, q) => q.speed - p.speed), hips = list.filter(m => m.kind === 'hip');
+  for (const m of looks) if (!same(m, looks[0])) m.kind = 'skip'; // slower looks were made with the stick part way
   const more = el('button', { textContent: 'Mark a turn myself' }), use = el('button', { className: 'main', id: 'use-clip', textContent: 'Use these measurements' }), box = el('div'), row = el('div', { className: 'row' }, use, more);
   const put = m => { box.append(moveCard(c, m)); use.hidden = false; }; use.hidden = !list.length; list.forEach(put);
   more.onclick = () => { const m = { axis: 'h', dir: 1, manual: true, eye: true, a: 0, b: Math.min(c.t.length - 1, 60), kind: 'hip', view: hipView, zoom: 1 }; list.push(m); put(m); box.lastChild.scrollIntoView({ block: 'nearest' }); };
-  use.onclick = () => { keepMoves(list); $('moves').replaceChildren(); say('Saved. The drills now turn the way your game does.'); $('know').scrollIntoView({ block: 'center' }); };
+  use.onclick = () => { const bad = clash(list); if (bad) return say(bad); keepMoves(list); $('moves').replaceChildren(); say('Saved. The drills now turn the way your game does.' + ($('part').hidden ? '' : ' You can read another part of this clip too.')); $('know').scrollIntoView({ block: 'center' }); };
   const why = new Set(found.map(m => m.fail)), tips = [];
   if (!list.length) tips.push(why.has('covered') ? 'The view was mostly covered by the gun or menus.' : found.length ? 'No full turn could be read. Hold the stick fully right for at least two turns, keep the view level, and stand still.' : 'No turning was found in this clip.', 'You can record it again, or mark a turn yourself.');
   else tips.push(`Found ${list.length} ${list.length === 1 ? 'movement' : 'movements'}. Check what each one was and its slider value.`);
-  if (c.cut) tips.push('Only the first 2 and a half minutes were read.');
+  if (hips.some(m => !same(m, hips[0]))) tips.push('Your hip fire turns ran at different speeds. If you changed Horizontal between them, type the value each turn was recorded at.');
+  if (list.some(m => m.kind === 'skip')) tips.push('Slower looks up or down are set to "Don\'t use this", because only a full push shows your real vertical speed.');
+  if (c.cut) tips.push('Only the first 5 minutes of that part were read.');
   const f = good.find(m => m.axis === 'h' && m.zoom < 1.06); if (f && Math.abs(f.fov - S.set.fov) > 5) tips.push(`This clip looks like a vertical FOV of about ${Math.round(f.fov)}, but your settings say ${S.set.fov}. Check that box, unless you filmed the screen.`);
   if (good.some(m => m.drift > 12)) tips.push('The view crept up or down during a turn. The result allows for it, but a level turn is more exact.');
   say(''); $('moves').replaceChildren(el('div', { className: 'tips', role: 'status' }, ...tips.map(t => el('p', { textContent: t }))), box, row);
@@ -132,7 +150,7 @@ function moveCard(c, m) {
     const cv = el('canvas', { width: 480, height: Math.round(480 * c.h / c.w) }), g = cv.getContext('2d'), range = el('input', { type: 'range', min: 0, max: n, step: 1, value: m[key] }), cap = el('span');
     range.setAttribute('aria-label', label);
     const paint = () => { cap.textContent = `${label}, ${c.t[m[key]].toFixed(2)} s`; const want = m[key]; turnQueue = turnQueue.then(async () => {
-      if (want !== m[key] || reading || !cv.isConnected) return; await show(video, c.t[want]); g.drawImage(video, 0, 0, cv.width, cv.height); g.strokeStyle = '#d9281e'; g.lineWidth = 2; g.beginPath();
+      if (want !== m[key] || !cv.isConnected) return; await show(shots, c.t[want]); g.drawImage(shots, 0, 0, cv.width, cv.height); g.strokeStyle = '#d9281e'; g.lineWidth = 2; g.beginPath();
       if (m.axis === 'h') { g.moveTo(cv.width / 2, 0); g.lineTo(cv.width / 2, cv.height); } else { const y = cv.height * (.5 + (key === 'b' ? -m.dir * m.line : 0)); g.moveTo(0, y); g.lineTo(cv.width, y); } g.stroke();
     }).catch(() => {}); };
     const go = v => { m[key] = clamp(Math.round(v), 0, n); range.value = m[key]; paint(); byEye(); };
@@ -143,7 +161,12 @@ function moveCard(c, m) {
   hint.textContent = m.axis === 'v' ? 'The red line should sit on the same spot in both pictures. If it doesn\'t, click that spot in the second one.' : m.manual ? 'Find a landmark on the red line once the turn is at full speed, then the same landmark after a full turn.' : 'These are one full turn apart, so they should match. If they don\'t, move the second one until they do.';
   turns.onchange = () => { m.turnsUsed = num(turns.value, 1, 20, 1); byEye(); };
   pics.append(pic('a', 'First'), pic('b', m.axis === 'v' ? 'A moment later' : 'After the turn')); tell();
-  return el('div', { className: 'move' }, el('div', { className: 'fields' }, el('label', { textContent: 'This was ' }, kind), el('label', { textContent: 'Slider value in Siege ' }, slider), ...(m.manual ? [el('label', { textContent: 'Full turns between ' }, turns)] : [])), out, el('details', { open: !!m.manual }, el('summary', { textContent: 'Check it' }), hint, pics));
+  const title = m.manual ? 'Your own marks' : `${m.axis === 'v' ? (m.dir < 0 ? 'Looking up' : 'Looking down') : m.dir > 0 ? 'Turning right' : 'Turning left'} at ${clock(m.start)}` + (m.axis === 'h' ? `, ${m.turns.toFixed(1)} turns` : '');
+  return el('div', { className: 'move' }, el('h4', { textContent: title }), el('div', { className: 'fields' }, el('label', { textContent: 'This was ' }, kind), el('label', { textContent: 'Slider value in Siege ' }, slider), ...(m.manual ? [el('label', { textContent: 'Full turns between ' }, turns)] : [])), out, el('details', { open: !!m.manual }, el('summary', { textContent: 'Check it' }), hint, pics));
+}
+function clash(list) { // one slider value can't have two speeds
+  const used = list.filter(m => m.kind !== 'skip' && m.speed > 0); if (!used.length) return 'Nothing is set to be used yet.';
+  for (const m of used) for (const q of used) if (m.kind === q.kind && m.slider === q.slider && m.speed / q.speed > 1.08) return `${KIND[m.kind]}: two movements say ${m.slider} but ran at ${Math.round(m.speed)}° and ${Math.round(q.speed)}° per second. Correct one slider value, or set one to "Don't use this".`;
 }
 function keepMoves(list) {
   const groups = {}; for (const m of list) if (m.kind !== 'skip' && m.speed > 0) (groups[m.kind + '/' + m.slider] ||= []).push(m);

@@ -54,9 +54,14 @@
       <li><b>Aim:</b> hold aim with a 1x sight, wait two seconds, then turn right for two full turns. Do the same with a 2.5x scope. These can be separate clips.</li>
       <li>Stop recording, get the clip onto this computer and choose it here.</li>
     </ol>
-    <p class="note">Any console capture, PC recording or steady phone video of the screen works, up to 2 and a half minutes. Don't move, shoot or change sights during a turn. MP4 is the safest format.</p>
-    <div class="row"><label class="file">Choose a clip <input id="clip" type="file" accept="video/*"></label><button id="clip-stop" hidden>Cancel</button><span id="clipmsg" role="status"></span></div>
+    <p class="note">Any console capture, PC recording or steady phone video of the screen works, at any file size. You can read up to 5 minutes at a time, and anything else in the clip is skipped. Don't move, shoot or change sights during a turn. To make every slider value exact, add a second turn with Horizontal set about 30 higher or lower. MP4 is the safest format.</p>
+    <div class="row"><label class="file">Choose a clip <input id="clip" type="file" accept="video/*,.mkv,.mp4,.mov"></label><button id="clip-stop" hidden>Cancel</button><span id="clipmsg" role="status"></span></div>
     <video id="clipvideo" hidden></video>
+    <div id="part" hidden>
+      <p>Long clip: pick the part with your turns. Drag the video to just before the first turn and press <b>Start here</b>, then to just after the last one and press <b>End here</b>.</p>
+      <div class="row"><button id="part-from">Start here</button><button id="part-to">End here</button><button id="part-go" class="main">Read this part</button></div>
+      <p id="part-text" class="note" role="status"></p>
+    </div>
     <div id="moves"></div>
     <details id="hand"><summary>No clip? Time it by hand</summary>
       <p>In Siege, stand still and hold the right stick fully right. When a landmark crosses your crosshair, press <b>Space</b> here. Press it again after the number of full turns shown.</p>

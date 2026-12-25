@@ -20,9 +20,9 @@ label{font-weight:500;font-size:15px}.fields input,.fields select{width:100%;mar
 .cal b{display:block;font-size:18px}.cal input{width:100%}.cal output{padding-bottom:11px;font-weight:600}.cal .on{background:var(--red);border-color:var(--red);color:#fff}
 ol{max-width:68ch;padding-left:24px;margin:14px 0}li{margin:8px 0}#match h3{margin-top:40px}details{margin-top:20px}summary{font-weight:600;cursor:pointer;padding:12px 0}
 #know{margin:28px 0}.know{display:grid;grid-template-columns:150px 100px minmax(0,1fr);gap:16px;align-items:baseline;padding:12px 0;border-top:2px solid var(--ink)}.know p{margin:0}.know b{font-size:18px}.know span{font-size:15px;font-weight:600;padding:1px 8px;border:2px solid var(--ink);width:fit-content;background:#fff}.know.sure span{background:var(--ink);color:#fff}
-.file{font-size:17px;font-weight:600}.file input{display:block;margin-top:6px;background:#fff;max-width:100%}#clipvideo{width:min(420px,100%);display:block;background:var(--ink)}
+.file{font-size:17px;font-weight:600}.file input{display:block;margin-top:6px;background:#fff;max-width:100%}#clipvideo{width:min(640px,100%);display:block;background:var(--ink)}
 .pick{display:block;margin-top:14px;font-size:17px}.past{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--mid)}
-.tips{background:var(--y);padding:2px 18px;margin:20px 0}.move{border-top:2px solid var(--ink);padding:8px 0 20px}.move output{font:700 34px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}
+.tips{background:var(--y);padding:2px 18px;margin:20px 0}.move{border-top:2px solid var(--ink);padding:8px 0 20px}h4{font-size:20px;margin:12px 0 0}.move .fields{margin:12px 0}.move output{font:700 34px/1.1 "Barlow Condensed","Arial Narrow",sans-serif}
 .pics{display:grid;grid-template-columns:1fr 1fr;gap:24px}.pics canvas{width:100%;height:auto;display:block;background:var(--ink);margin-bottom:6px}.pics input{width:100%;padding:0;border:0;background:none;accent-color:var(--ink)}.pics .row{margin:6px 0}
 .res{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:36px;padding:28px 0;border-top:2px solid var(--ink);align-items:center}
 .num{font-size:104px;line-height:.9}.was{color:var(--mid);font-size:17px}.res svg{width:100%;height:190px;display:block;overflow:visible}
