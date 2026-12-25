@@ -5,7 +5,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffd60a'/%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' stroke='%23131517' stroke-width='4'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=5"></head><body>
+<link rel="stylesheet" href="style.css?v=6"></head><body>
 
 <main id="setup">
   <section class="top"><div class="wrap two">
@@ -32,7 +32,7 @@
       <label>Vertical <input id="v" type="number" min="1" max="100" value="50"></label>
       <label>ADS 1x <input id="ads1" type="number" min="1" max="200" value="50"></label>
       <label>ADS 2.5x <input id="ads25" type="number" min="1" max="200" value="50"></label>
-      <label>Right deadzone, % <input id="dead" type="number" min="0" max="50" value="10"></label>
+      <label>Right deadzone, % <input id="dead" type="number" min="0" max="50" value="5"></label>
       <label>Vertical FOV <input id="fov" type="number" min="60" max="90" value="60"></label>
       <label>Stick response <select id="exp"><option value="1">Linear</option><option value="1.6" selected>Slow near centre</option><option value="2.2">Very slow near centre</option></select></label>
       <label>Playstyle <select id="style"><option value="balanced">Balanced</option><option value="entry">Entry</option><option value="anchor">Anchor</option></select></label>
@@ -55,6 +55,7 @@
       <li>Stop recording, get the clip onto this computer and choose it here.</li>
     </ol>
     <p class="note">Any console capture, PC recording or steady phone video of the screen works, at any file size. You can read up to 5 minutes at a time, and anything else in the clip is skipped. Don't move, shoot or change sights during a turn. To make every slider value exact, add a second turn with Horizontal set about 30 higher or lower. MP4 is the safest format.</p>
+    <div class="row"><label class="pick">Aspect ratio in Siege <select id="shape"><option value="auto" selected>Work it out from the clip</option><option value="1">Auto or 16:9</option><option value="1.111">16:10, stretched</option><option value="1.185">3:2, stretched</option><option value="1.333">4:3, stretched</option><option value="1.422">5:4, stretched</option></select></label></div>
     <div class="row"><label class="file">Choose a clip <input id="clip" type="file" accept="video/*,.mkv,.mp4,.mov"></label><button id="clip-stop" hidden>Cancel</button><span id="clipmsg" role="status"></span></div>
     <video id="clipvideo" hidden></video>
     <div id="part" hidden>
@@ -82,11 +83,11 @@
 // If the page's code can't start, say so, instead of leaving "No controller found" on screen.
 (function () {
   var why = '';
-  function tell() { if (window.siegeReady) return; document.getElementById('pad').textContent = 'The site couldn\'t start in this browser. Press Ctrl+F5 to reload it. If this stays, copy this line to Claude: v5, ' + (why || 'no error shown') + ', ' + navigator.userAgent; }
+  function tell() { if (window.siegeReady) return; document.getElementById('pad').textContent = 'The site couldn\'t start in this browser. Press Ctrl+F5 to reload it. If this stays, copy this line to Claude: v6, ' + (why || 'no error shown') + ', ' + navigator.userAgent; }
   addEventListener('error', function (e) { var f = e.target && e.target.tagName === 'SCRIPT' ? 'could not load ' + e.target.src : e.message; if (!f) return; why = why || f + (e.filename ? ' at ' + e.filename.split('/').pop() + ':' + e.lineno : ''); setTimeout(tell, 500); }, true);
   addEventListener('load', function () { setTimeout(tell, 6000); });
 })();
 </script>
 <!-- raise v with every change, so a browser never mixes old and new files -->
-<script type="importmap">{"imports":{"./fit.js":"./fit.js?v=5","./sim.js":"./sim.js?v=5","./measure.js":"./measure.js?v=5","./clip.js":"./clip.js?v=5"}}</script>
-<script type="module" src="app.js?v=5"></script></body></html>
+<script type="importmap">{"imports":{"./fit.js":"./fit.js?v=6","./sim.js":"./sim.js?v=6","./measure.js":"./measure.js?v=6","./clip.js":"./clip.js?v=6"}}</script>
+<script type="module" src="app.js?v=6"></script></body></html>

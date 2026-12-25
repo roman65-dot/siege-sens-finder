@@ -24,6 +24,10 @@ test('one long clip with turns, menus, wandering, spray and flicks mixed in', as
   const all = await analyse(c), h = all.filter(m => m.axis === 'h' && m.speed), v = all.filter(m => m.axis === 'v' && m.speed).map(m => m.speed);
   assert.equal(h.length, 4); [200, 290, 120, 50].forEach((s, i) => close(h[i].speed, s, .004, 'turn ' + i)); close(Math.max(...v), 130, .03, 'vertical'); assert.ok(v.every(s => s < 135));
 });
+test('a very fast turn, in a 4:3 picture stretched wide', async () => {
+  const c = clip([W(.7, { fov: 74 }), H(2.4, 540, { ramp: { g0: .5, d: .05, len: .12 } }), W(.7), W(.6, { from: -82 }), V(1, 230), W(.6)], { stretch: 4 / 3, pano: room(5, false, 90) });
+  for (const o of [{ fov: 74 }, { fov: 60 }, { fov: 74, stretch: 4 / 3 }]) { const all = await analyse(c, o), h = all.find(m => m.axis === 'h'), v = all.find(m => m.axis === 'v'); close(h.speed, 540, .003, 'turn'); close(v.speed, 230, .03, 'vertical'); close(h.fov, 74, .03, 'fov'); close(all.stretch, 4 / 3, .01, 'shape'); }
+});
 test('less than a full turn is refused, not guessed', async () => {
   const found = await analyse(clip([W(1), H(1.2, 200), W(1)])); assert.ok(found.length && found.every(m => !m.speed));
 });
@@ -42,6 +46,6 @@ test('the drills speed up the way the clip did', () => {
 });
 test('measuring after a test corrects its numbers', () => {
   const pts = [{ v: 200, y: 1 }], q = { speed: 240, low: 200, high: 280, points: pts, curve: pts }, R = { current: cur, raw: { h: q, v: q, ads25: { carry: true } } };
-  const a = refit(R, makeScale(cur, {})), b = refit(R, makeScale(cur, { hipA: { slider: 50, speed: 300 }, v: { slider: 50, speed: 200 } }));
+  const a = refit(R, makeScale(cur, { hipA: { slider: 50, speed: 200 }, ads25: { slider: 50, hipSlider: 50, speed: 80 } })), b = refit(R, makeScale(cur, { hipA: { slider: 50, speed: 300 }, v: { slider: 50, speed: 200 } }));
   assert.equal(a.best.h, 60); assert.equal(b.best.h, 40); assert.equal(b.best.v, 60); assert.equal(a.best.ads25, 42); assert.equal(b.detail.h.lo, 33);
 });

@@ -11,7 +11,7 @@ class El {
 let n = 0;
 async function start(saved, hash = '') {
   const ids = {}, queue = [], errors = []; for (const [tag, name, id] of html.matchAll(/<(\w+)[^>]*?\sid="([^"]+)"[^>]*>/g)) { const e = ids[id] = new El(name), at = k => tag.match(new RegExp(` ${k}="([^"]*)"`))?.[1]; e.value = at('value') ?? ''; e.min = at('min') ?? ''; e.max = at('max') ?? ''; }
-  ids.exp.value = '1.6'; ids.style.value = 'balanced'; ids.pad.textContent = html.match(/id="pad"[^>]*>([^<]*)/)[1];
+  ids.exp.value = '1.6'; ids.style.value = 'balanced'; ids.shape.value = 'auto'; ids.pad.textContent = html.match(/id="pad"[^>]*>([^<]*)/)[1];
   const pad = { index: 0, id: 'Xbox Controller (STANDARD GAMEPAD)', mapping: 'standard', axes: [0, 0, .5, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }, store = { 'siege-sens-v1': typeof saved === 'string' ? saved : JSON.stringify(saved) }, log = console.error;
   const g = { document: { getElementById: i => ids[i] || find(ids, i), createElement: t => new El(t), createElementNS: (_, t) => new El(t), addEventListener() {}, body: new El(), documentElement: new El() }, location: { hash, pathname: '/', origin: 'https://x.test' }, history: { replaceState() {} }, localStorage: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; } }, addEventListener() {}, requestAnimationFrame: f => queue.push(f), navigator: { getGamepads: () => [pad], userAgent: 'test' }, window: {} };
   for (const k in g) Object.defineProperty(globalThis, k, { value: g[k], configurable: true, writable: true });
@@ -39,7 +39,7 @@ test('damaged saved data or link still leaves a working controller', async () =>
 test('a page that cannot start says so, and every file carries the same version', () => {
   const code = html.match(/<script>\n([\s\S]*?)<\/script>/)[1], on = {}, later = [], pad = { textContent: 'No controller found' }, win = {};
   new Function('window', 'document', 'navigator', 'addEventListener', 'setTimeout', code)(win, { getElementById: () => pad }, { userAgent: 'TestBrowser 1' }, (k, f) => { on[k] = f; }, f => later.push(f));
-  on.error({ message: 'Boom', filename: 'https://x/app.js?v=5', lineno: 7, target: win }); later.forEach(f => f()); assert.match(pad.textContent, /couldn't start.*Boom at app.js\?v=5:7, TestBrowser 1/);
+  on.error({ message: 'Boom', filename: 'https://x/app.js?v=6', lineno: 7, target: win }); later.forEach(f => f()); assert.match(pad.textContent, /couldn't start.*Boom at app.js\?v=6:7, TestBrowser 1/);
   pad.textContent = 'Xbox connected'; win.siegeReady = true; later.forEach(f => f()); assert.equal(pad.textContent, 'Xbox connected');
   const v = [...html.matchAll(/\?v=(\d+)/g)].map(m => m[1]); assert.equal(new Set(v).size, 1); assert.ok(code.includes('v' + v[0] + ','));
   for (const f of fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8').matchAll(/from '\.\/(\w+\.js)'/g)) assert.ok(html.includes(`"./${f[1]}":"./${f[1]}?v=${v[0]}"`), f[1]);

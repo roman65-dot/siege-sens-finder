@@ -43,15 +43,16 @@ function boxSum(A, w, h, r, out) {
 }
 // Unroll onto an upright cylinder of radius f and remove slow brightness changes (eye adaptation, lamps).
 // Knowing how far the view is tipped up or down keeps a turn a pure sideways slide.
-function unroller(w, h, f, mask) {
+function unroller(w, h, f, mask, k = 1) { // k: how much wider than tall the picture was stretched
+  const fy = f / k;
   const n = w * h, cx = (w - 1) / 2, cy = (h - 1) / 2, R = Math.max(4, Math.round(h / 9)), tables = new Map(), tmp = new Float32Array(n);
   const table = key => {
     if (tables.has(key)) return tables.get(key);
     const idx = new Int32Array(n), wt = new Float32Array(n * 4), M = new Float32Array(n), cp = Math.cos(key / 2 / DEG), sp = Math.sin(key / 2 / DEG);
     for (let x = 0; x < w; x++) { const p = (x - cx) / f; if (Math.abs(p) > 1.35) continue; const X = Math.sin(p), Zw = Math.cos(p);
       for (let y = 0; y < h; y++) {
-        const i = y * w + x, Yw = (y - cy) / f, Z = Zw * cp - Yw * sp; if (Z < .05) continue;
-        const u = f * X / Z + cx, v = f * (Yw * cp + Zw * sp) / Z + cy, a = Math.floor(u), b = Math.floor(v);
+        const i = y * w + x, Yw = (y - cy) / fy, Z = Zw * cp - Yw * sp; if (Z < .05) continue;
+        const u = f * X / Z + cx, v = fy * (Yw * cp + Zw * sp) / Z + cy, a = Math.floor(u), b = Math.floor(v);
         if (a < 0 || b < 0 || a >= w - 1 || b >= h - 1) continue;
         const j = b * w + a; if (!(mask[j] && mask[j + 1] && mask[j + w] && mask[j + w + 1])) continue;
         const s = u - a, t = v - b; idx[i] = j; M[i] = 1; wt[4 * i] = (1 - s) * (1 - t); wt[4 * i + 1] = s * (1 - t); wt[4 * i + 2] = (1 - s) * t; wt[4 * i + 3] = s * t;
@@ -102,12 +103,26 @@ function follow(F, U, reach, pitch = null) {
 }
 const nearest = (t, x) => { let a = 0, b = t.length - 1; while (b - a > 1) { const m = (a + b) >> 1; t[m] <= x ? a = m : b = m; } return x - t[a] < t[b] - x ? a : b; };
 
+// The edges of the picture slide faster than its middle, by an amount that depends only on the zoom. So a few frames of
+// any turn show the zoom on their own, before a full turn has been found. Returns the best zoom and how clear the answer is.
+export function lens(F, w, h, mask, step, size = h, part = 1) { // part: how much of the movement to look at
+  const n = Math.max(24, Math.floor(F.length * part)), gap = clamp(Math.round(w * .15 / Math.max(.2, Math.abs(step))), 1, 15), picks = [.25, .35, .45, .55, .65, .75, .85].map(x => Math.floor(x * n)).filter(i => i + gap < Math.min(n, F.length)), err = [], sizes = [];
+  if (picks.length < 3) return { f: size, clear: 0 };
+  for (let g = .42; g < 3.4; g *= 1.13) {
+    const U = unroller(w, h, g * size, mask), far = gap * step, a = Math.min(.55 * far, 1.5 * far) - 3, b = Math.max(.55 * far, 1.5 * far) + 3; if (U.area < .05) { err.push(9); sizes.push(g); continue; }
+    err.push(median(picks.map(i => { const p = U.run(F[i]), q = U.run(F[i + gap]); return slide(U, p, q, a, b).e / energy([p, q]); }))); sizes.push(g);
+  }
+  const k = err.indexOf(Math.min(...err)), l = err[k - 1] ?? err[k], q = err[k + 1] ?? err[k]; // contrast: how much worse is half or double this zoom?
+  const side = [err[k - 5], err[k + 5]].filter(x => x < 9), clear = side.length ? Math.min(...side) / Math.max(.01, err[k]) - 1 : 0;
+  return { f: sizes[k] * 1.13 ** dip(l, err[k], q) * size, clear, err };
+}
+
 // ---------- one full turn ----------
-function findTurn(K, U, t, i0, i1, minSlide) {
+function findTurn(K, U, t, i0, i1, zoom, sure) { // zoom: focal length seen by the lens, sure: how far to trust it
   const { P, S, E } = K, dt = median(t.slice(1).map((x, i) => x - t[i])) || 1 / 60, end = t[i1], span = end - t[i0], rate = Math.abs(S[i1] - S[i0]) / span, sign = Math.sign(S[i1] - S[i0]);
   if (!(rate > 0)) return null;
   const reach = Math.ceil(rate * dt / 4) + 1, D = [], lags = [], qs = [];
-  for (let L = minSlide / rate; L < span - 2 * dt; L += dt) {
+  for (let L = 2 * Math.PI * .3 * zoom / rate; L < span - 2 * dt; L += dt) {
     let e = 0, c = 0; const v = [], room = span - L, k = Math.min(16, Math.floor(room / dt));
     for (let j = 0; j < k; j++) {
       const a = nearest(t, t[i0] + room * (j + .5) / k), b = nearest(t, t[a] + L); if (b > i1 || Math.abs(t[b] - t[a] - L) > dt) continue;
@@ -119,7 +134,14 @@ function findTurn(K, U, t, i0, i1, minSlide) {
   }
   if (D.length < 3) return null;
   const typical = median(D), low = Math.min(...D); if (low > .6 * typical) return null;
-  let k = D.findIndex(d => d <= low + .1 * (typical - low)); while (k + 1 < D.length && D[k + 1] < D[k]) k++;
+  // Two turns look as alike as one, and half a turn can look alike in a tidy room. Each candidate implies a zoom: take the
+  // best match whose zoom agrees with the lens, and without a clear lens lean to the shortest.
+  let k = -1, top = Infinity;
+  for (let i = 0; i < D.length; i++) {
+    const d = (D[i] - low) / (typical - low); if (d > .5 || D[i] > (D[i - 1] ?? 9) || D[i] > (D[i + 1] ?? 9)) continue;
+    const v = d + (sure ? .5 * Math.abs(Math.log2(rate * lags[i] / (2 * Math.PI * zoom))) : .15 * Math.log2(lags[i] / lags[0])); if (v < top) { top = v; k = i; }
+  }
+  if (k < 0) return null;
   // sharpen: compare many frame pairs one, two, three turns apart and use the leftover slide between them
   let T = lags[k]; const drop = qs[k], got = [], turns = Math.max(1, Math.floor(span / T));
   for (let m = 1; m <= turns; m++) {
@@ -132,11 +154,12 @@ function findTurn(K, U, t, i0, i1, minSlide) {
     if (list.length < 2) break; T = median(list); got.push({ m, T, spread: median(list.map(x => Math.abs(x - T))) * 1.5 / T, n: list.length });
   }
   if (!got.length) return null; const g = got.at(-1);
-  return { T: g.T, spread: g.spread, turns: span / g.T, match: 1 - low / typical, slide: rate * g.T };
+  return { T: g.T, spread: g.spread, turns: span / g.T, match: 1 - D[k] / typical, slide: rate * g.T };
 }
 
 // ---------- whole clip ----------
-export async function analyse({ frames, t, w, h }, { fov = 60, view = null, tick = async () => {} } = {}) {
+// stretch: 0 works it out from the clip, 1 is a normal picture, 4 / 3 a 4:3 game stretched over a 16:9 screen
+export async function analyse({ frames, t, w, h }, { fov = 60, view = null, stretch = 0, tick = async () => {} } = {}) {
   const n = frames.length, px = w * h, e = new Float64Array(n), out = [];
   if (n < 12) return out;
   for (let i = 1; i < n; i++) { let s = 0; const a = frames[i - 1], b = frames[i]; for (let k = 0; k < px; k += 2) s += Math.abs(a[k] - b[k]); e[i] = s / (px / 2); }
@@ -155,13 +178,23 @@ export async function analyse({ frames, t, w, h }, { fov = 60, view = null, tick
     let cur = null; const m = F.length, sm = (A, i) => median(A.slice(Math.max(1, i - 3), i + 4));
     for (let i = 1; i < m; i++) {
       const x = sm(H.s, i), y = sm(V.s, i), side = sm(H.e, i) <= sm(V.e, i), v = side ? x : y, key = Math.abs(v) < .15 ? null : (side ? 'h' : 'v') + (v > 0 ? 1 : -1);
-      if (cur && key === cur.key) cur.b = off + i; else if (key) { if (cur && t[off + i] - t[cur.b] > 0) parts.push(cur); cur = { key, a: off + i, b: off + i }; }
+      if (cur && key === cur.key) { cur.b = off + i; cur.v.push(side ? H.s[i] : V.s[i]); } else if (key) { if (cur && t[off + i] - t[cur.b] > 0) parts.push(cur); cur = { key, a: off + i, b: off + i, v: [v] }; }
     }
     if (cur) parts.push(cur);
   }
   // join pieces of the same movement split by a glitch or a blank wall: the picture kept changing in between
-  const moves = []; for (const p of parts) { const l = moves.at(-1); const gap = l ? t[p.a] - t[l.b] : 9; if (l && l.key === p.key && (gap < .15 || gap < 1.5 && median(e.slice(l.b + 1, p.a)) > floor + .3 * (cut - floor))) l.b = p.b; else moves.push(p); }
+  const moves = []; for (const p of parts) { const l = moves.at(-1); const gap = l ? t[p.a] - t[l.b] : 9; if (l && l.key === p.key && (gap < .15 || gap < 1.5 && median(e.slice(l.b + 1, p.a)) > floor + .3 * (cut - floor))) { l.b = p.b; l.v.push(...p.v); } else moves.push(p); }
   let hipView = view, hipRamp = null; const vert = [];
+  for (const m of moves) {
+    if (t[m.b] - t[m.a] < .25) continue; const v = m.key[0] === 'v', F = frames.slice(m.a, Math.min(m.b + 1, m.a + 400)), mask = movingMask(F, px);
+    const see = p => v ? lens(F.map(x => transpose(x, w, h)), h, w, transpose(mask, w, h), median(m.v), h, p) : lens(F, w, h, mask, median(m.v), h, p);
+    m.lens = see(1); if (!v && m.lens.clear < 1.5) { const early = see(.4); if (early.clear > m.lens.clear) m.lens = early; } // later on the view may have crept up or down
+    await tick(.5);
+  }
+  // A 4:3 game stretched over a wide screen has degrees that are wider than they are tall.
+  const clearest = (k, min) => moves.filter(m => m.key[0] === k && m.lens?.clear > min).map(m => m.lens.f), wide = clearest('h', .8), tall = clearest('v', .4), hipF = wide.length ? Math.min(...wide) : 0;
+  const near = tall.filter(f => f > hipF / 1.6 && f < hipF * 1.15), seen = hipF && near.length ? hipF / median(near) : 0, guess4 = seen > 1.2;
+  const k0 = stretch || (guess4 ? 4 / 3 : 1); out.stretch = k0; out.guessed = !stretch; out.seen = seen;
   for (const [k, m] of moves.entries()) {
     await tick(.5 + .5 * k / moves.length); const len = t[m.b] - t[m.a]; if (len < .25) continue;
     // include a little stillness before the push, up to the previous movement
@@ -171,38 +204,39 @@ export async function analyse({ frames, t, w, h }, { fov = 60, view = null, tick
     if (base.axis === 'v') { vert.push(base); out.push(base); } else out.push(Object.assign(base, await sideways(base, k / moves.length)));
   }
   async function sideways({ a, m, still }, share) {
+    const sure = m.lens.clear > .8, zoom = sure ? m.lens.f : f0;
     let stop = m.b; while (t[stop] - t[a] > 25) stop--; // plenty of turns, and it keeps memory small
-    const F = frames.slice(a, stop + 1), T = t.slice(a, stop + 1), i1 = F.length - 1, mask = movingMask(F.slice(m.a - a), px); let f = f0, K, U, turn = null, i0;
+    const F = frames.slice(a, stop + 1), T = t.slice(a, stop + 1), i1 = F.length - 1, mask = movingMask(F.slice(m.a - a), px); let f = zoom, K, U, turn = null, i0;
     let tip = null; const guess = (fs, ps) => { // which zoom and tilt make frames a few steps apart line up best?
       let best = null; const n = F.length, picks = [.3, .45, .6, .75].map(x => Math.floor(x * n)), M = median(Array.from(K.s).slice(n >> 2)) || 1;
-      for (const g of fs) { const V = unroller(w, h, g, mask), gap = clamp(Math.round(w * .14 / Math.abs(M)), 1, 12); for (const p of ps) {
+      for (const g of fs) { const V = unroller(w, h, g, mask, k0), gap = clamp(Math.round(w * .14 / Math.abs(M)), 1, 12); for (const p of ps) {
         let e = 0, c = 0; for (const i of picks) if (i + gap < n) { const a = V.run(F[i], tip ? tip[i] + p : p), b = V.run(F[i + gap], tip ? tip[i + gap] + p : p), r = slide(V, a, b, gap * M * .6 - 3, gap * M * .6 + gap * M * .8 + 3); if (gap * M < 0) Object.assign(r, slide(V, a, b, gap * M * 1.4 - 3, gap * M * .6 + 3)); e += r.e / energy([a, b]); c++; }
         const v = e / c * (Math.abs(g / f - 1) < .01 ? .88 : 1); if (c && (!best || v < best.e)) best = { e: v, f: g, p }; } }
       return best; };
     let best = null;
     for (let pass = 0; pass < 9; pass++) {
-      await tick(.5 + .5 * share); U = unroller(w, h, f, mask); if (U.area < .08) return { fail: 'covered' };
+      await tick(.5 + .5 * share); U = unroller(w, h, f, mask, k0); if (U.area < .08) return { fail: 'covered' };
       K = follow(F, U, reach, tip);
       const s = i => (K.S[Math.min(i1, i + 3)] - K.S[Math.max(0, i - 3)]) / (T[Math.min(i1, i + 3)] - T[Math.max(0, i - 3)]), full = median(F.slice(F.length >> 1).map((_, i) => s(i + (F.length >> 1))));
       i0 = m.a - a; while (i0 < i1 - 5 && Math.abs(s(i0)) < .96 * Math.abs(full)) i0++; i0 = Math.min(i1 - 5, i0 + 3);
       let z = i1; while (z > i0 + 5 && Math.abs(s(z)) < .96 * Math.abs(full)) z--; z = Math.max(i0 + 5, z - 3);
-      let y = i0; while (y < z && Math.abs(tip ? tip[y] : K.Q[y] / f * DEG) < 38) y++; // past here the view has crept too far up or down
-      const found = findTurn(K, U, T, i0, y, 2 * Math.PI * .5 * f0), match = found ? found.match : 0, was = best;
-      if (!found && Math.abs(K.S[y] - K.S[i0]) < Math.PI * f0) break;
-      const g = found ? found.slide / (2 * Math.PI) : f, move = Math.abs(g / f - 1);
+      let y = i0; while (y < z && Math.abs(tip ? tip[y] : K.Q[y] * k0 / f * DEG) < 38) y++; // past here the view has crept too far up or down
+      const found = findTurn(K, U, T, i0, y, zoom, sure), match = found ? found.match : 0, was = best;
+      if (!found && Math.abs(K.S[y] - K.S[i0]) < Math.PI * (sure ? 1.6 : 1) * zoom) break; // not even a full turn
+      let g = found ? found.slide / (2 * Math.PI) : f; if (sure && Math.abs(Math.log2(g / zoom)) > .45) g = zoom; const move = Math.abs(g / f - 1);
       if (!was || match > was.match || found && tip === was.tip) best = { turn: found, match, K, i0, y, f: g, tip };
       if (found && move < .004 && (match > .9 || tip === was?.tip || was && Math.abs(match - was.match) < .02)) break;
       if (found && (match > .9 || was && match < was.match - .05)) { ({ f, tip } = best); if (match <= .9 && was.settled) break; best.settled = match <= .9; continue; } // a good match, or tilting made it worse: only sharpen the zoom
-      f = g; tip = Array.from(K.Q, (q, i) => (tip ? tip[i] : 0) - (q - K.Q[i0]) / f * DEG);
-      if (pass < 2 || !found) { const b = guess(found || pass ? [f] : [.62, .75, .87, 1, 1.12, 1.5, 2, 2.5, 3].map(x => x * f0), pass ? [-3, -1.5, 0, 1.5, 3] : [-18, -12, -6, 0, 6, 12, 18]); if (b) { f = b.f; tip = tip.map(x => x + b.p); } }
+      f = g; tip = Array.from(K.Q, (q, i) => (tip ? tip[i] : 0) - (q - K.Q[i0]) * k0 / f * DEG);
+      if (pass < 2 || !found) { const b = guess(found || pass || sure ? [f] : [.62, .75, .87, 1, 1.12, 1.5, 2, 2.5, 3].map(x => x * f0), pass ? [-3, -1.5, 0, 1.5, 3] : [-18, -12, -6, 0, 6, 12, 18]); if (b) { f = b.f; tip = tip.map(x => x + b.p); } }
     }
     if (best) { ({ turn, K, i0, f, tip } = best); base1 = best.y; }
     if (turn && turn.match < .65) return { fail: 'short' }; // too weak to trust
     if (!turn) return { fail: 'short' };
     const speed = 360 / turn.T, dt = median(T.slice(1).map((x, i) => x - T[i])), sign = Math.sign(K.S[i1]) || 1;
-    const res = { speed, period: turn.T, turns: turn.turns, match: turn.match, view: f / h, fov: fovFor(f / h), markA: T[i0], markB: T[i0] + turn.T, err: clamp(turn.spread + .02 * (1 - turn.match) + .15 * dt / turn.T / Math.max(1, Math.floor(turn.turns)), .005, .2) };
+    const res = { speed, period: turn.T, turns: turn.turns, match: turn.match, view: f / h, fov: fovFor(f / h / k0), markA: T[i0], markB: T[i0] + turn.T, err: clamp(turn.spread + .02 * (1 - turn.match) + .15 * dt / turn.T / Math.max(1, Math.floor(turn.turns)), .005, .2) };
     // drift: the stick was not quite level, so the view crept up or down
-    const after = nearest(T, T[i0] + turn.T); res.drift = tip ? Math.abs(tip[after] - tip[i0]) : Math.abs(K.Q[after] - K.Q[i0]) / f * DEG;
+    const after = nearest(T, T[i0] + turn.T); res.drift = tip ? Math.abs(tip[after] - tip[i0]) : Math.abs(K.Q[after] - K.Q[i0]) * k0 / f * DEG;
     if (still) {
       const zero = K.S[Math.max(0, m.a - a - 4)], ang = Array.from(K.S, x => sign * (x - zero) / f * DEG), A = [], B = [];
       for (let i = i0; i <= base1 && T[i] < T[i0] + Math.max(turn.T, 1); i++) { A.push(T[i]); B.push(ang[i]); }
@@ -215,7 +249,7 @@ export async function analyse({ frames, t, w, h }, { fov = 60, view = null, tick
   const hips = out.filter(x => x.axis === 'h' && x.speed), widest = Math.min(...hips.map(x => x.view)), hip = hips.filter(x => x.view < widest * 1.05).sort((p, q) => p.err - q.err)[0];
   if (hip) { hipView = hip.view; hipRamp = hip.ramp; }
   for (const v of vert) {
-    const f = (hipView || focalFor(fov)) * h, F = frames.slice(v.a, v.m.b + 1).map(x => transpose(x, w, h)), T = t.slice(v.a, v.m.b + 1), U = unroller(h, w, f, movingMask(F.slice(v.m.a - v.a), px));
+    const f = (hipView ? hipView / k0 : focalFor(fov)) * h, F = frames.slice(v.a, v.m.b + 1).map(x => transpose(x, w, h)), T = t.slice(v.a, v.m.b + 1), U = unroller(h, w, f, movingMask(F.slice(v.m.a - v.a), px));
     if (U.area < .08) { v.fail = 'covered'; continue; }
     const K = follow(F, U, Math.round(h * .3)), i0 = v.m.a - v.a, S = Array.from(K.S, x => Math.abs(x - K.S[Math.max(0, i0 - 4)]) / f * DEG), r = hipRamp || INSTANT; let z = S.length - 1;
     const rate = i => (S[Math.min(z, i + 2)] - S[Math.max(0, i - 2)]) / (T[Math.min(z, i + 2)] - T[Math.max(0, i - 2)]), peak = quant(S.map((_, i) => rate(i)), .85), last = z; let y = z; while (y > i0 + 4 && rate(y) < .85 * peak) y--; z = Math.max(i0 + 4, Math.min(last, y - 2));
@@ -232,6 +266,6 @@ export async function analyse({ frames, t, w, h }, { fov = 60, view = null, tick
     Object.assign(v, { speed: best.k, travel: S[z], rms: Math.sqrt(best.q), markA: T[mid], markB: T[p], moved: (S[p] - S[mid]), view: f / h, scaled: !!hipView, err: clamp((hipView ? .015 : .06) + Math.sqrt(best.q) / S[z] * 2, .03, .25) });
   }
   await tick(1);
-  for (const x of out) { delete x.m; delete x.a; if (x.ramp) x.settle = x.ramp.d + x.ramp.len; }
+  for (const x of out) { x.lens = x.m?.lens; delete x.m; delete x.a; if (x.ramp) x.settle = x.ramp.d + x.ramp.len; }
   return out;
 }

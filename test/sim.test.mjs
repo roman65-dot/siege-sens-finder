@@ -1,7 +1,13 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { makeScale, findPeak, shape, rng, combine, refit, mean } from '../fit.js';
+import { makeScale, findPeak, shape, rng, combine, refit, mean, INSTANT } from '../fit.js';
 import { Sim, angleTo } from '../sim.js';
 const cur = { h: 50, v: 45, ads1: 50, ads25: 50 };
+const SLOW = { hipA: { slider: 50, speed: 200, ramp: INSTANT }, v: { slider: 50, speed: 200 }, ads1: { slider: 50, hipSlider: 50, speed: 176.5 }, ads25: { slider: 50, hipSlider: 50, speed: 80 } }; // a made-up game
+test('nothing measured yet: speeds come from the real recording, and your own always win', () => {
+  const s = makeScale(cur, {}), near = (a, b) => assert.ok(Math.abs(a / b - 1) < .01, `${a} ${b}`);
+  assert.equal(s.calibrated, false); near(s.hip(50), 540); near(s.vert(24), 250); near(s.ads('ads1', 52, 29), 281); near(s.ads('ads25', 51, 26), 102); assert.ok(s.ramp('h').len > .1);
+  const mine = makeScale(cur, SLOW); near(mine.hip(50), 200); near(mine.vert(50), 200); near(mine.ads('ads25', 50, 50), 80); assert.equal(mine.ramp('ads1'), INSTANT);
+});
 
 test('scale round trips, and timed spins set real speeds', () => {
   const s = makeScale(cur, { hipA: { slider: 50, speed: 180 }, hipB: { slider: 80, speed: 300 }, ads1: { slider: 60, hipSlider: 50, speed: 90 } });
@@ -43,7 +49,7 @@ export function play(opts, comfort, seed) {
   return { test: out, out: out.obs ? refit(combine([out]), opts.scale) : out, seconds: sim.time };
 }
 test('whole session runs and follows the player', () => {
-  const scale = makeScale(cur, {}), stick = { dead: 0, exp: 1 };
+  const scale = makeScale(cur, SLOW), stick = { dead: 0, exp: 1 };
   for (const mode of ['quick', 'full']) {
     const rows = [120, 200, 340].map(hip => {
       const runs = [1, 2, 3, 4, 5].map(s => play({ mode, scale, current: cur, stick }, { hip, ads: hip * .4 }, s));
@@ -55,17 +61,17 @@ test('whole session runs and follows the player', () => {
   }
 });
 test('blind check finishes', () => {
-  const { out } = play({ mode: 'check', scale: makeScale(cur, {}), current: cur, best: { h: 70, v: 60 }, stick: { dead: 0, exp: 1 } }, { hip: 200, ads: 80 }, 4);
+  const { out } = play({ mode: 'check', scale: makeScale(cur, SLOW), current: cur, best: { h: 70, v: 60 }, stick: { dead: 0, exp: 1 } }, { hip: 200, ads: 80 }, 4);
   assert.equal(out.mode, 'check'); assert.ok(Number.isFinite(out.gain)); 
 });
 test('pausing mid-tracking does not double count', () => {
-  const sim = new Sim({ mode: 'quick', scale: makeScale(cur, {}), current: cur, stick: { dead: 0, exp: 1 }, seed: 1 });
+  const sim = new Sim({ mode: 'quick', scale: makeScale(cur, SLOW), current: cur, stick: { dead: 0, exp: 1 }, seed: 1 });
   sim.phase = 'ads1'; sim.obs.ads1 = []; sim.queue = [80, 90]; sim.nextBlock();
   let n = 0; while (!sim.target?.track && n++ < 5000) sim.step(1 / 60, { x: 0, y: 0, fire: false });
   assert.equal(sim.obs.ads1.length, 2); sim.restartBlock(); assert.equal(sim.obs.ads1.length, 0); assert.equal(sim.block.value, 80);
 });
 
-const scale0 = makeScale(cur, {}), opts = { mode: 'quick', scale: scale0, current: cur, stick: { dead: 0, exp: 1 } };
+const scale0 = makeScale(cur, SLOW), opts = { mode: 'quick', scale: scale0, current: cur, stick: { dead: 0, exp: 1 } };
 test('several tests add up to a tighter answer', () => {
   const tests = [11, 12, 13, 14, 15].map((s, i) => ({ ...play(opts, { hip: 200, ads: 80 }, s).test, id: i * 864e5 + 1 })), wide = R => Math.log2(R.raw.v.high / R.raw.v.low);
   const one = mean(tests.map(t => wide(combine([t])))), all = combine(tests); console.log('vertical range, octaves: one test', one.toFixed(2), 'five', wide(all).toFixed(2), 'best h', refit(all, scale0).best.h);

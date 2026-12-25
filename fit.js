@@ -8,9 +8,9 @@ export function rng(seed) {
 }
 
 // ---- in-game slider <-> degrees per second ----
-export const DEFAULT_RATE = 4;           // placeholder deg/s per slider point until the player times a spin
-const TAN30 = Math.tan(Math.PI / 6);     // Siege consoles: 60 degree vertical FOV
-export const ZOOMS = { ads1: { fov: 54, name: '1x' }, ads25: { fov: 2 * Math.atan(TAN30 / 2.5) * 180 / Math.PI, name: '2.5x' } };
+// Until a player measures their own game: how fast Siege turned in one real recording, full stick.
+// rate: degrees per second for each Horizontal point. v: vertical against horizontal at the same value. ads: share of hip speed for each ADS point.
+export const REAL = { rate: 10.8, v: 250 / 24 / 10.8, ads1: 281 / (10.8 * 52) / 29, ads25: 102 / (10.8 * 51) / 26, ramp: { g0: 0, d: 0, len: .18 } };
 
 // cal holds what was measured in the game: { slider, speed } for up to three hip-fire values, vertical and each sight
 export function makeScale(current, cal = {}) {
@@ -19,16 +19,16 @@ export function makeScale(current, cal = {}) {
   pts = [...pts].sort((p, q) => p.slider - q.slider).filter((p, i, a) => !i || p.slider - a[i - 1].slider >= 3);
   if (pts.some((p, i) => i && p.speed <= pts[i - 1].speed)) pts = [first]; // a higher slider can't turn slower: trust the first
   // one value: speed grows in proportion. Several: straight lines between them, carried on past the ends.
-  const legs = pts.length > 1 ? pts.slice(1).map((q, i) => { const p = pts[i], b = (q.speed - p.speed) / (q.slider - p.slider); return { from: p.slider, b, a: p.speed - b * p.slider }; }) : [{ from: 0, a: 0, b: first ? first.speed / first.slider : DEFAULT_RATE }];
+  const legs = pts.length > 1 ? pts.slice(1).map((q, i) => { const p = pts[i], b = (q.speed - p.speed) / (q.slider - p.slider); return { from: p.slider, b, a: p.speed - b * p.slider }; }) : [{ from: 0, a: 0, b: first ? first.speed / first.slider : REAL.rate }];
   const leg = s => legs.findLast(l => s >= l.from) || legs[0], hip = s => { const l = leg(s); return Math.max(1, l.a + l.b * s); };
   const toHip = v => { const l = legs.findLast(l => v >= l.a + l.b * l.from) || legs[0]; return (v - l.a) / l.b; };
-  const kv = ok(cal.v) ? cal.v.speed / hip(cal.v.slider) : 1, k = {}; // vertical against horizontal at the same slider value
+  const kv = ok(cal.v) ? cal.v.speed / hip(cal.v.slider) : REAL.v, k = {}; // vertical against horizontal at the same slider value
   for (const z of ['ads1', 'ads25']) {
     const m = cal[z];
-    // ADS speed = hip speed * ADS slider * k. Not measured: slider 50 is neutral for the zoom.
+    // ADS speed = hip speed * ADS slider * k. Not measured: the share seen in the real recording.
     k[z] = ok(m)
       ? m.speed / (hip(m.hipSlider || current.h) * m.slider)
-      : Math.tan(ZOOMS[z].fov * Math.PI / 360) / TAN30 / 50;
+      : REAL[z];
   }
   const hipRamp = [cal.hipA, cal.hipB, cal.hipC].find(p => ok(p) && p.ramp)?.ramp;
   return {
@@ -36,7 +36,7 @@ export function makeScale(current, cal = {}) {
     vert: s => hip(s) * kv, toVert: v => toHip(v / kv),
     ads: (z, h, s) => hip(h) * s * k[z],
     toAds: (z, h, v) => v / (hip(h) * k[z]),
-    ramp: p => (p.startsWith('ads') && ok(cal[p]) && cal[p].ramp) || hipRamp || INSTANT
+    ramp: p => (p.startsWith('ads') && ok(cal[p]) && cal[p].ramp) || hipRamp || REAL.ramp
   };
 }
 

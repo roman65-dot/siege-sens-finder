@@ -5,7 +5,7 @@ import { analyse, focalFor, fovFor } from './measure.js';
 import { openClip, readFrames, show, LONGEST } from './clip.js';
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const KEY = 'siege-sens-v1', FIELDS = ['h', 'v', 'ads1', 'ads25', 'dead', 'fov', 'exp', 'style'], NAMES = { h: 'Horizontal', v: 'Vertical', ads1: 'ADS 1x', ads25: 'ADS 2.5x' };
+const KEY = 'siege-sens-v1', FIELDS = ['h', 'v', 'ads1', 'ads25', 'dead', 'fov', 'exp', 'style', 'shape'], NAMES = { h: 'Horizontal', v: 'Vertical', ads1: 'ADS 1x', ads25: 'ADS 2.5x' };
 const num = (v, lo, hi, d) => Number.isFinite(+v) && v !== '' && v !== null ? clamp(+v, lo, hi) : d;
 
 // ---------- saved state ----------
@@ -30,7 +30,7 @@ if (location.hash.startsWith('#r=')) {
 for (const f of FIELDS) { if (S.set[f] != null) $(f).value = S.set[f]; $(f).addEventListener('change', () => { read(); drawCal(); drawResult(); }); }
 function read() {
   const g = (f, d) => { const e = $(f), v = num(e.value, +e.min || 0, +e.max || 9, d); e.value = v; return v; };
-  S.set = { h: g('h', 50), v: g('v', 50), ads1: g('ads1', 50), ads25: g('ads25', 50), dead: g('dead', 10), fov: g('fov', 60), exp: +$('exp').value || 1.6, style: STYLES[$('style').value] ? $('style').value : 'balanced' };
+  S.set = { h: g('h', 50), v: g('v', 50), ads1: g('ads1', 50), ads25: g('ads25', 50), dead: g('dead', 5), fov: g('fov', 60), exp: +$('exp').value || 1.6, style: STYLES[$('style').value] ? $('style').value : 'balanced', shape: num($('shape').value, 1, 3, 0) || 'auto' };
   save(); return S.set;
 }
 let memo = {};
@@ -71,16 +71,16 @@ function drawCal() {
 const about = c => c.speed ? (c.eye ? 'marked by eye in your clip' : 'measured from your clip') + `, within about ${Math.max(1, Math.ceil(num(c.err, 0, 1, .05) * 100))}%` : 'timed by hand, within about 3%';
 function drawKnow() { // what is measured and what is still a guess
   const sc = scaleNow(), set = S.set, hips = ['hipA', 'hipB', 'hipC'].map(k => S.cal[k]).filter(c => c?.speed > 0 || c?.sec > 0), h = Math.round(sc.hip(set.h)), r = sc.ramp('h'), rows = [];
-  const add = (name, sure, text) => rows.push(el('div', { className: 'know' + (sure ? ' sure' : '') }, el('b', { textContent: name }), el('span', { textContent: sure ? 'Measured' : 'Estimate' }), el('p', { textContent: text })));
-  add('Horizontal', hips.length, hips.length ? `${h}° per second at ${set.h}. ${hips.length > 1 ? `Measured at ${hips.map(c => c.slider).sort((p, q) => p - q).join(' and ')}` : cap(about(hips[0]))}.` + (hips.length > 1 ? '' : ' Other values are scaled from this one. A second clip at a very different value makes those exact too.') : `${h}° per second at ${set.h} is a rough guess.`);
-  add('Vertical', sc.timed.v, sc.timed.v ? `${Math.round(sc.vert(set.v))}° per second at ${set.v}. ${cap(about(S.cal.v))}.` : 'Treated as the same speed as horizontal until you add the look-up part of the clip.');
-  for (const k of ['ads1', 'ads25']) add(NAMES[k], sc.timed[k], `${Math.round(sc.ads(k, set.h, set[k]))}° per second at ${set[k]}. ` + (sc.timed[k] ? cap(about(S.cal[k])) + '.' : 'Worked out from the zoom, not measured.'));
-  add('Speed-up', sc.timed.ramp, !sc.timed.ramp ? 'The drills turn at full speed straight away until a clip shows how Siege builds up.' : r.d + r.len < .01 ? 'Your Siege reaches full speed almost at once, and the drills do the same.' : `Your Siege starts at about ${Math.round(r.g0 * 100)}% speed and reaches full speed after ${(r.d + r.len).toFixed(2)} seconds of holding the stick. The drills now do the same.`);
+  const add = (name, sure, text) => rows.push(el('div', { className: 'know' + (sure ? ' sure' : '') }, el('b', { textContent: name }), el('span', { textContent: sure ? 'Yours' : 'Borrowed' }), el('p', { textContent: text })));
+  add('Horizontal', hips.length, hips.length ? `${h}° per second at ${set.h}. ${hips.length > 1 ? `Measured at ${hips.map(c => c.slider).sort((p, q) => p - q).join(' and ')}` : cap(about(hips[0]))}.` + (hips.length > 1 ? '' : ' Other values are scaled from this one. A second clip at a very different value makes those exact too.') : 'Taken from one real Siege clip, not from your game.');
+  add('Vertical', sc.timed.v, sc.timed.v ? `${Math.round(sc.vert(set.v))}° per second at ${set.v}. ${cap(about(S.cal.v))}.` : 'Taken from one real Siege clip until yours includes looking up.');
+  for (const k of ['ads1', 'ads25']) add(NAMES[k], sc.timed[k], sc.timed[k] ? `${Math.round(sc.ads(k, set.h, set[k]))}° per second at ${set[k]}. ${cap(about(S.cal[k]))}.` : `Taken from one real Siege clip until yours includes a turn with ${k === 'ads1' ? 'a 1x sight' : 'a 2.5x scope'}.`);
+  add('Speed-up', sc.timed.ramp, !sc.timed.ramp ? 'Taken from one real Siege clip, which reached full speed after 0.18 seconds.' : r.d + r.len < .01 ? 'Your Siege reaches full speed almost at once, and the drills do the same.' : `Your Siege starts at about ${Math.round(r.g0 * 100)}% speed and reaches full speed after ${(r.d + r.len).toFixed(2)} seconds of holding the stick. The drills now do the same.`);
   add('Stick response', false, 'A clip can\'t show how far you pushed the stick, so partial pushes follow the Stick response setting you pick above.');
   const clear = el('button', { textContent: 'Clear measurements', id: 'clear-cal' }); clear.onclick = () => { S.cal = {}; save(); drawCal(); drawResult(); };
   $('know').replaceChildren(...rows, ...(Object.keys(S.cal).length ? [clear] : []));
   const left = [!sc.timed.v && 'vertical', !sc.timed.ads1 && 'ADS 1x', !sc.timed.ads25 && 'ADS 2.5x', !sc.timed.ramp && 'the speed-up'].filter(Boolean);
-  $('calnote').textContent = !hips.length ? 'Match the site to your game below first. Without it, the recommended numbers are only a rough guess.' : left.length ? `Horizontal is matched to your game. Still estimates: ${left.join(', ')}.` : 'Matched to your game.';
+  $('calnote').textContent = !hips.length ? 'Turn speeds come from one real Siege clip. Add a clip of your own below to match your game exactly.' : left.length ? `Horizontal is matched to your game. Still from the shared clip: ${left.join(', ')}.` : 'Matched to your game.';
 }
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
@@ -89,12 +89,12 @@ const video = $('clipvideo'), KIND = { hip: 'Turning, hip fire', ads1: 'Turning,
 let reading = null, turnQueue = Promise.resolve();
 const say = t => { $('clipmsg').textContent = t; };
 const shots = el('video'), clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; // shots: a second copy, only for the check pictures
-let part = [0, 0], clipName = '';
+let part = [0, 0], clipName = '', clipRead = null;
 const failed = e => { say(e.message === 'stop' ? 'Cancelled.' : e.message === 'unreadable' ? 'This browser can\'t play that clip. Try Chrome or Edge. If OBS saved it as MKV, use File, Remux Recordings in OBS to turn it into an MP4.' : e.message === 'slow' ? 'The clip took too long to open. Try again, or save it as an MP4.' : 'Something went wrong while reading the clip. Try a shorter part.'); if (!['stop', 'unreadable', 'slow'].includes(e.message)) console.error(e); };
 $('clip-stop').onclick = () => { if (reading) reading.stop = true; };
 $('clip').onchange = async () => {
   const file = $('clip').files[0]; if (!file || reading) return;
-  $('moves').replaceChildren(); $('part').hidden = true; video.hidden = false; say('Opening the clip…');
+  $('moves').replaceChildren(); clipRead = null; $('part').hidden = true; video.hidden = false; say('Opening the clip…');
   try { await openClip(file, video); } catch (e) { video.hidden = true; $('clip').value = ''; return failed(e); }
   shots.muted = true; shots.preload = 'auto'; shots.src = video.src; $('clip').value = ''; clipName = file.name;
   const long = Number.isFinite(video.duration) ? video.duration : 0; part = [0, long || LONGEST]; if (long <= 45) return readPart();
@@ -106,19 +106,20 @@ function tellPart() {
 $('part-from').onclick = () => { part[0] = video.currentTime; if (part[1] <= part[0] + 1) part[1] = Number.isFinite(video.duration) ? video.duration : part[0] + LONGEST; tellPart(); };
 $('part-to').onclick = () => { if (video.currentTime > part[0] + 1) part[1] = video.currentTime; tellPart(); };
 $('part-go').onclick = () => readPart();
-async function readPart() {
+$('shape').addEventListener('change', () => { if (clipRead && $('moves').children.length) readPart(clipRead); });
+async function readPart(again = null) { // again: frames already read, to be measured with another picture shape
   if (reading) return; const me = reading = { stop: false }, pick = !$('part').hidden;
   $('clip').disabled = true; $('part').hidden = true; $('clip-stop').hidden = false; $('moves').replaceChildren(); video.controls = false; video.hidden = false; video.pause();
   try {
-    const c = await readFrames(video, { from: part[0], to: part[1], tick: p => say(`Reading the clip, ${Math.round(p * 100)}%. Keep this tab open.`), stop: () => me.stop }); if (me.stop) throw new Error('stop');
+    const c = again || await readFrames(video, { from: part[0], to: part[1], tick: p => say(`Reading the clip, ${Math.round(p * 100)}%. Keep this tab open.`), stop: () => me.stop }); if (me.stop) throw new Error('stop');
     say('Measuring…');
-    const found = await analyse(c, { fov: S.set.fov, tick: async p => { say(`Measuring, ${Math.round(p * 100)}%.`); await new Promise(r => setTimeout(r)); if (me.stop) throw new Error('stop'); } });
+    clipRead = c; const found = await analyse(c, { fov: S.set.fov, stretch: +S.set.shape || 0, tick: async p => { say(`Measuring, ${Math.round(p * 100)}%.`); await new Promise(r => setTimeout(r)); if (me.stop) throw new Error('stop'); } });
     drawMoves(c, found);
   } catch (e) { failed(e); } finally { reading = null; $('clip').disabled = false; $('clip-stop').hidden = true; video.hidden = !pick; video.controls = pick; $('part').hidden = !pick; }
 }
 function drawMoves(c, found) {
-  const good = found.filter(m => m.speed), base = focalFor(S.set.fov), wide = Math.min(...good.filter(m => m.axis === 'h').map(m => m.view)), hipView = Math.abs(fovFor(wide) - S.set.fov) < S.set.fov * .06 ? wide : base, near = x => c.t.reduce((b, v, i) => Math.abs(v - x) < Math.abs(c.t[b] - x) ? i : b, 0);
-  const list = good.map(m => { const zoom = m.view / hipView; return { ...m, zoom, a: near(m.markA), b: near(m.markB), kind: m.axis === 'v' ? 'v' : zoom < 1.06 || zoom > 5 ? 'hip' : zoom < 1.7 ? 'ads1' : 'ads25' }; });
+  const good = found.filter(m => m.speed), k = found.stretch || 1, base = focalFor(S.set.fov) * k, wide = Math.min(...good.filter(m => m.axis === 'h').map(m => m.view)), hipView = fovFor(wide / k) > S.set.fov * .94 ? wide : base /* nothing is wider than hip fire */, near = x => c.t.reduce((b, v, i) => Math.abs(v - x) < Math.abs(c.t[b] - x) ? i : b, 0);
+  const list = good.map(m => { const zoom = m.axis === 'v' ? 1 : m.view / hipView; return { ...m, zoom, a: near(m.markA), b: near(m.markB), kind: m.axis === 'v' ? 'v' : zoom < 1.06 || zoom > 5 ? 'hip' : zoom < 1.7 ? 'ads1' : 'ads25' }; });
   const same = (p, q) => Math.abs(p.speed / q.speed - 1) < .06, looks = list.filter(m => m.axis === 'v').sort((p, q) => q.speed - p.speed), hips = list.filter(m => m.kind === 'hip');
   for (const m of looks) if (!same(m, looks[0])) m.kind = 'skip'; // slower looks were made with the stick part way
   const more = el('button', { textContent: 'Mark a turn myself' }), use = el('button', { className: 'main', id: 'use-clip', textContent: 'Use these measurements' }), box = el('div'), row = el('div', { className: 'row' }, use, more);
@@ -130,6 +131,7 @@ function drawMoves(c, found) {
   else tips.push(`Found ${list.length} ${list.length === 1 ? 'movement' : 'movements'}. Check what each one was and its slider value.`);
   if (hips.some(m => !same(m, hips[0]))) tips.push('Your hip fire turns ran at different speeds. If you changed Horizontal between them, type the value each turn was recorded at.');
   if (list.some(m => m.kind === 'skip')) tips.push('Slower looks up or down are set to "Don\'t use this", because only a full push shows your real vertical speed.');
+  if (k > 1.02 && found.guessed) tips.push('This looks like a 4:3 picture stretched wide, so vertical allows for that. If it isn\'t, set your aspect ratio above.');
   if (c.cut) tips.push('Only the first 5 minutes of that part were read.');
   const f = good.find(m => m.axis === 'h' && m.zoom < 1.06); if (f && Math.abs(f.fov - S.set.fov) > 5) tips.push(`This clip looks like a vertical FOV of about ${Math.round(f.fov)}, but your settings say ${S.set.fov}. Check that box, unless you filmed the screen.`);
   if (good.some(m => m.drift > 12)) tips.push('The view crept up or down during a turn. The result allows for it, but a level turn is more exact.');
@@ -236,7 +238,7 @@ function runJob(p) {
 // ---------- stick picture ----------
 const pc = $('plot').getContext('2d'), trail = [];
 function drawPlot(i) {
-  const c = 320, R = 290, dead = num($('dead').value, 0, 50, 10) / 100; pc.clearRect(0, 0, 640, 640);
+  const c = 320, R = 290, dead = num($('dead').value, 0, 50, 5) / 100; pc.clearRect(0, 0, 640, 640);
   const ring = (r, fill) => { pc.beginPath(); pc.arc(c, c, r, 0, 7); if (fill) { pc.fillStyle = fill; pc.fill(); } else pc.stroke(); };
   ring(R, '#131517'); pc.strokeStyle = '#4a5055'; pc.lineWidth = 2; ring(R * .75); ring(R * .5); ring(R * .25);
   pc.beginPath(); pc.moveTo(c - R, c); pc.lineTo(c + R, c); pc.moveTo(c, c - R); pc.lineTo(c, c + R); pc.stroke();
@@ -346,7 +348,7 @@ function paintResult() {
     if (!d.edge && !d.limit) lines.push(`${LABEL[d.confidence] || LABEL.weak}. ` + (d.confidence === 'weak' ? `Your scores barely separated ${n(d.lo)} to ${n(d.hi)}, so run it again before changing much.` : `Anything from ${n(d.lo)} to ${n(d.hi)} should feel close.`));
     if (d.limit) lines.push(`You did best past the ${d.limit === 'max' ? 'top' : 'bottom'} of Siege's slider.`);
     else if (d.edge) lines.push(`Partial answer. You did best at the ${d.edge === 'high' ? 'fast' : 'slow'} end of what was tested, so your real best may be ${d.edge === 'high' ? 'higher' : 'lower'}. ${N ? 'Play another test and it will look further that way.' : 'Use this as your current value and run it again.'}`);
-    if (k !== 'h' && R.calibrated && !R.timed?.[k]) lines.push(`This number is an estimate until your clip includes ${k === 'v' ? 'the look-up part' : k === 'ads1' ? 'a turn with a 1x sight' : 'a turn with a 2.5x scope'}.`);
+    if (k !== 'h' && R.calibrated && !R.timed?.[k]) lines.push(`This number uses the shared clip until yours includes ${k === 'v' ? 'the look-up part' : k === 'ads1' ? 'a turn with a 1x sight' : 'a turn with a 2.5x scope'}.`);
     if (k === 'h' && R.calibrated && R.raw && !['hipA', 'hipB', 'hipC'].some(q => Math.abs((S.cal[q]?.slider ?? 1e3) - b) < 4)) lines.push(`Worked out from the values you measured. To lock it in, set ${b} in Siege, record one more turn and add that clip.`);
     if (d.overFast > d.overNear + .12) lines.push(`Faster settings made you overshoot ${Math.round(d.overFast * 100)}% of heads, against ${Math.round(d.overNear * 100)}% near this value.`);
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -360,7 +362,7 @@ function paintResult() {
     head.push(el('p', { textContent: (R.used === 1 ? 'From 1 test.' : `Added up from ${R.used} tests over ${R.days} ${R.days === 1 ? 'day' : 'days'}.`) + (clear ? '' : ' Another test, best on a different day, will make this surer.') + (R.left ? ` ${R.left} older ${R.left === 1 ? 'test isn\'t' : 'tests aren\'t'} counted, because your deadzone, stick response or speed-up was different then.` : '') }));
     head.push(el('label', { className: 'pick', textContent: 'Playstyle ' }, pick), el('p', { className: 'note', textContent: STYLES[S.set.style].why }));
   }
-  if (!R.calibrated) head.push(el('p', { className: 'warn', textContent: R.raw ? 'These numbers are a rough guess, because the site isn\'t matched to your game yet. Add a clip below and they correct themselves.' : 'These numbers are a rough guess, because the site wasn\'t matched to your game. Match it below, then test again.' }));
+  if (!R.calibrated) head.push(el('p', { className: 'warn', textContent: R.raw ? 'These numbers use turn speeds from one real Siege clip, not yours. Add your own clip below and they correct themselves.' : 'These numbers are a rough guess, because the site wasn\'t matched to your game. Match it below, then test again.' }));
   if (R.raw && R.timed.ramp && JSON.stringify(R.ramp) !== JSON.stringify(scaleNow().ramp('h'))) head.push(el('p', { className: 'warn', textContent: 'You played this before the site knew how Siege speeds up. The numbers are right for turn speed, but a new test will fit you better.' }));
   if (!R.detail.ads25) head.push(el('p', { textContent: `ADS 2.5x wasn't tested. Use ${n(R.best.ads25)} to keep it turning at the speed you're used to.` }));
   if (check) head.push(el('p', { className: 'warn', textContent: !check.clear ? 'Old against new: too close to call. Keep whichever feels better.' : check.gain > 0 ? `Old against new: you were ${Math.round(check.gain * 100)}% better on the new horizontal and vertical settings.` : `Old against new: you were ${Math.round(-check.gain * 100)}% better on your old settings. Keep those, and retest another day.` }));
