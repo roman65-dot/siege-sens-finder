@@ -24,7 +24,7 @@ const find = (ids, id) => { const walk = e => e instanceof El ? (e.id === id ? e
 const set = { h: 50, v: 45, ads1: 50, ads25: 50, dead: 10, fov: 60, exp: 1.6 }, cur = { h: 50, v: 45, ads1: 50, ads25: 50 }, pts = [{ s: 30, y: 1 }, { s: 50, y: 1.2 }, { s: 70, y: 1.4 }];
 const old = (over = {}) => ({ set, cal: { hipA: { sec: 9, slider: 50, hip: 50 } }, map: null, result: { mode: 'quick', calibrated: true, timed: { h: true }, current: cur, best: { ...cur, h: 70 }, date: 'x', detail: Object.fromEntries(['h', 'v', 'ads1'].map(k => [k, { lo: 60, hi: 70, confidence: 'fair', edge: null, limit: null, points: pts, curve: pts, overFast: .5, overNear: .1, ...over }])) } });
 const played = slope => { const speeds = [110, 150, 200, 270, 360], rows = () => [...speeds, ...speeds].flatMap(s => [0, 1].map(k => [s, +(2 + (slope ? slope * Math.log2(s / 200) : -(Math.log2(s / 200) ** 2))).toFixed(3), k, ...(k ? [] : [.2])])); return { id: 1766600000000 + slope * 1000, mode: 'quick', current: cur, feel: '10/1.6/1.0/0.0/0.0', ramp: { g0: 1, d: 0, len: 0 }, obs: { h: rows(), v: rows(), ads1: rows() } }; };
-test('a first visit', async () => { const r = await start(null); assert.deepEqual(r.errors, []); });
+test('a first visit', async () => { const r = await start(null); assert.deepEqual(r.errors, []); assert.equal(+r.ids.dead.value, 5); for (const k of ['h', 'v', 'ads1', 'ads25']) assert.equal(+r.ids[k].value, 50); assert.match(r.ids.setnote.textContent, /only starting values/); });
 test('results saved by the first version', async () => {
   for (const over of [{}, { edge }, { edge: 'low', confidence: 'weak' }, { limit: 'max', edge }]) { const r = await start(old(over)); assert.deepEqual(r.errors, []); assert.match(r.text, /Your best Siege settings/); if (over.edge && !over.limit) assert.match(r.text, /Partial answer/); }
 });
@@ -39,7 +39,7 @@ test('damaged saved data or link still leaves a working controller', async () =>
 test('a page that cannot start says so, and every file carries the same version', () => {
   const code = html.match(/<script>\n([\s\S]*?)<\/script>/)[1], on = {}, later = [], pad = { textContent: 'Click anywhere' }, win = {};
   new Function('window', 'document', 'navigator', 'addEventListener', 'setTimeout', code)(win, { getElementById: () => pad }, { userAgent: 'TestBrowser 1' }, (k, f) => { on[k] = f; }, f => later.push(f));
-  on.error({ message: 'Boom', filename: 'https://x/app.js?v=8', lineno: 7, target: win }); later.forEach(f => f()); assert.match(pad.textContent, /couldn't start.*Boom at app.js\?v=8:7, TestBrowser 1/);
+  on.error({ message: 'Boom', filename: 'https://x/app.js?v=9', lineno: 7, target: win }); later.forEach(f => f()); assert.match(pad.textContent, /couldn't start.*Boom at app.js\?v=9:7, TestBrowser 1/);
   pad.textContent = 'Xbox connected'; win.siegeReady = true; later.forEach(f => f()); assert.equal(pad.textContent, 'Xbox connected');
   const v = [...html.matchAll(/\?v=(\d+)/g)].map(m => m[1]); assert.equal(new Set(v).size, 1); assert.ok(code.includes('v' + v[0] + ','));
   for (const f of fs.readFileSync(new URL('../app.js', import.meta.url), 'utf8').matchAll(/from '\.\/(\w+\.js)'/g)) assert.ok(html.includes(`"./${f[1]}":"./${f[1]}?v=${v[0]}"`), f[1]);

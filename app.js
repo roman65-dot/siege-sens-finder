@@ -273,32 +273,57 @@ function drawPlot(i) {
 let gl = null;
 function buildScene() {
   const r = new T.WebGLRenderer({ canvas: $('view'), antialias: true }); r.setPixelRatio(Math.min(devicePixelRatio, 2));
-  const scene = new T.Scene(); scene.background = new T.Color('#1b2326');
+  const scene = new T.Scene(); scene.background = new T.Color('#12181a');
   const cam = new T.PerspectiveCamera(60, 1, .05, 80); cam.rotation.order = 'YXZ';
-  scene.add(new T.HemisphereLight('#dfe9ea', '#4a5254', 2.1)); const sun = new T.DirectionalLight('#ffe6cc', 1.7); sun.position.set(4, 9, 6); scene.add(sun);
-  // a concrete practice house: cast panels with bolt holes, plywood cover and a painted letter on each wall, so motion is easy to read
-  const paint = (w, h, draw) => { const c = el('canvas', { width: w, height: h }); draw(c.getContext('2d')); const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
-  const slab = (bg, line, bolts) => paint(256, 256, g => {
-    g.fillStyle = bg; g.fillRect(0, 0, 256, 256); let q = 7; const rnd = () => (q = q * 16807 % 2147483647) / 2147483647;
-    for (let i = 0; i < 260; i++) { g.fillStyle = i % 2 ? 'rgba(0,0,0,.05)' : 'rgba(255,255,255,.045)'; const s = 3 + rnd() * 26; g.fillRect(rnd() * 256, rnd() * 256, s, s * (.2 + rnd() * .6)); }
-    g.strokeStyle = line; g.lineWidth = 6; g.strokeRect(0, 0, 256, 256); if (bolts) { g.fillStyle = line; for (const x of [44, 212]) for (const y of [44, 212]) { g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); } }
+  // A practice house. The view is at eye height, 7 units over the floor, so 4 units are about a metre. Nothing stands closer than the targets do.
+  let q = 11; const rnd = () => (q = q * 16807 % 2147483647) / 2147483647, W = 28, H = 14;
+  const paint = (w, h, draw) => { const c = el('canvas', { width: w, height: h }), g = c.getContext('2d'); draw(g, w, h); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const grit = (g, w, h, n) => { for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? 'rgba(0,0,0,.05)' : 'rgba(255,255,255,.04)'; const s = 4 + rnd() * 46; g.fillRect(rnd() * w, rnd() * h, s, s * (.15 + rnd() * .5)); } };
+  const shade = (g, w, h, d) => { for (const [x0, y0, x1, y1] of [[0, 0, d, 0], [w, 0, w - d, 0], [0, 0, 0, d], [0, h, 0, h - d]]) { const k = g.createLinearGradient(x0, y0, x1, y1); k.addColorStop(0, 'rgba(6,10,11,.62)'); k.addColorStop(1, 'rgba(6,10,11,0)'); g.fillStyle = k; g.fillRect(0, 0, w, h); } }; // soft dark where surfaces meet
+  const wallMap = name => paint(1024, 512, (g, w, h) => {
+    g.fillStyle = '#8d9a9c'; g.fillRect(0, 0, w, h); g.fillStyle = '#5a6b69'; g.fillRect(0, h * .56, w, h * .44); grit(g, w, h, 420);
+    g.strokeStyle = 'rgba(30,40,42,.55)'; g.lineWidth = 3; for (let x = 128; x < w; x += 128) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } for (const y of [h * .28, h * .8]) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    g.fillStyle = 'rgba(30,40,42,.6)'; for (let x = 64; x < w; x += 128) for (const y of [44, 116, 440]) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
+    g.fillStyle = '#ff6a2b'; g.globalAlpha = .75; g.fillRect(0, h * .55, w, 7); g.globalAlpha = 1;
+    for (let i = 0; i < 9; i++) { const x = rnd() * w, k = g.createLinearGradient(0, 0, 0, 260); k.addColorStop(0, 'rgba(20,26,26,.3)'); k.addColorStop(1, 'rgba(20,26,26,0)'); g.fillStyle = k; g.fillRect(x, 0, 5 + rnd() * 22, 260); } // damp
+    for (let i = 0; i < 26; i++) { const x = rnd() * w, y = h * (.2 + rnd() * .6), r = 2 + rnd() * 3; g.fillStyle = '#c3cbc9'; g.beginPath(); g.arc(x, y, r + 3, 0, 7); g.fill(); g.fillStyle = '#1a2122'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); } // old bullet marks
+    g.globalAlpha = .62; g.fillStyle = '#1c2527'; g.font = '800 230px Stencil, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 800, 142); g.globalAlpha = 1; shade(g, w, h, 120);
   });
-  const wood = paint(256, 256, g => { g.fillStyle = '#a07c4c'; g.fillRect(0, 0, 256, 256); g.strokeStyle = 'rgba(70,45,18,.3)'; g.lineWidth = 2; for (let y = 6; y < 256; y += 13) { g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(80, y + 9, 170, y - 9, 256, y); g.stroke(); } g.strokeStyle = '#4a341a'; g.lineWidth = 6; g.strokeRect(0, 0, 256, 256); });
-  const W = 28, H = 14, wall = (w, h, tex, p, rot) => { const t = tex.clone(); t.repeat.set(w / 3.5, h / 3.5); const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshLambertMaterial({ map: t })); m.position.set(...p); m.rotation.set(...rot); scene.add(m); };
-  const a = slab('#7d8b8e', '#4f5c60', true), f = slab('#4b575a', '#333d40', false), up = slab('#3a4447', '#262e31', false);
-  for (let i = 0; i < 4; i++) {
-    const q = i * Math.PI / 2, on = d => [-Math.sin(q) * (W / 2 - d), 0, -Math.cos(q) * (W / 2 - d)]; wall(W, H, a, on(0), [0, q, 0]);
-    const sign = new T.Mesh(new T.PlaneGeometry(5, 5), new T.MeshBasicMaterial({ transparent: true, opacity: .5, map: paint(256, 256, g => { g.fillStyle = '#20292c'; g.font = '800 250px Stencil, Impact, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('ABCD'[i], 128, 138); }) })); sign.position.set(...on(.04)); sign.position.y = 4; sign.rotation.y = q; scene.add(sign);
+  const floorMap = paint(1024, 1024, (g, w, h) => {
+    g.fillStyle = '#56625f'; g.fillRect(0, 0, w, h); grit(g, w, h, 700); g.strokeStyle = 'rgba(20,27,28,.6)'; g.lineWidth = 4; for (let x = 256; x < w; x += 256) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.moveTo(0, x); g.lineTo(w, x); g.stroke(); }
+    g.strokeStyle = 'rgba(255,106,43,.6)'; g.lineWidth = 9; g.setLineDash([54, 30]); g.strokeRect(232, 232, 560, 560); g.setLineDash([]); shade(g, w, h, 190);
+  });
+  const roofMap = paint(512, 512, (g, w, h) => { g.fillStyle = '#4b585a'; g.fillRect(0, 0, w, h); grit(g, w, h, 200); g.strokeStyle = 'rgba(15,20,21,.7)'; g.lineWidth = 3; for (let x = 0; x <= w; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); } shade(g, w, h, 90); });
+  const wood = paint(256, 256, (g, w, h) => { g.fillStyle = '#a5804f'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(70,45,18,.32)'; g.lineWidth = 2; for (let y = 6; y < h; y += 12) { g.beginPath(); g.moveTo(0, y); g.bezierCurveTo(80, y + 10, 170, y - 10, 256, y); g.stroke(); } g.strokeStyle = '#4a341a'; g.lineWidth = 7; g.strokeRect(0, 0, w, h); g.fillStyle = '#33271a'; for (const x of [18, 238]) for (const y of [18, 238]) g.fillRect(x - 4, y - 4, 8, 8); });
+  const stripes = paint(256, 64, (g, w, h) => { g.fillStyle = '#ff6a2b'; g.fillRect(0, 0, w, h); g.fillStyle = '#14191b'; for (let x = -64; x < w; x += 64) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 32, h); g.lineTo(x + 96, 0); g.lineTo(x + 64, 0); g.fill(); } });
+  const mat = o => new T.MeshLambertMaterial(o), M = { wood: mat({ map: wood }), steel: mat({ color: '#3b474a' }), dark: mat({ color: '#1d2527' }), drum: mat({ color: '#3f5a4a' }), stripes: mat({ map: stripes }), glow: new T.MeshBasicMaterial({ color: '#fff1d6' }), sky: new T.MeshBasicMaterial({ color: '#9fc0cc' }) };
+  const still = (geo, m, x, y, z, to = scene, turn = 0, tilt = 0) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(0, turn, tilt); to.add(o); return o; }, box = (w, h, d) => new T.BoxGeometry(w, h, d), plane = (w, h) => new T.PlaneGeometry(w, h);
+  still(plane(W, W), mat({ map: floorMap }), 0, -H / 2, 0).rotation.set(-Math.PI / 2, 0, 0); still(plane(W, W), mat({ map: roofMap }), 0, H / 2, 0).rotation.set(Math.PI / 2, 0, 0);
+  for (let i = 0; i < 4; i++) { // each wall is built facing you, then swung into place
+    const g = new T.Group(); g.rotation.y = i * Math.PI / 2; scene.add(g); const z = -W / 2; still(plane(W, H), mat({ map: wallMap('ABCD'[i]) }), 0, 0, z, g);
+    still(box(W, .5, .25), M.dark, 0, -6.75, z + .13, g); // skirting
+    if (i % 2) { // a boarded window, with daylight behind the planks
+      still(box(6.6, 5.6, .3), M.dark, -4, .6, z + .1, g); still(plane(5.8, 4.8), M.sky, -4, .6, z + .27, g);
+      [[-1.75, .03], [-.6, -.05], [.62, .04], [1.8, -.02]].forEach(([y, a]) => still(box(6.5, .95, .16), M.wood, -4, .6 + y, z + .42, g, 0, a));
+    } else { // a steel door with a striped frame
+      still(box(5.2, 9.2, .3), M.stripes, -4, -2.4, z + .1, g); still(box(4.4, 8.8, .34), M.steel, -4, -2.6, z + .16, g); still(box(3.4, 2.6, .1), M.dark, -4, 0, z + .34, g); still(box(3.4, 3.4, .1), M.dark, -4, -4.1, z + .34, g); still(box(.35, 1.1, .4), M.glow, -2.3, -2.2, z + .4, g).scale.set(.5, .5, .5);
+    }
+    still(box(2.7, 2.7, 2.7), M.wood, 5.4, -5.65, z + 1.7, g, .12); still(box(2.7, 2.7, 2.7), M.wood, 8.4, -5.65, z + 1.6, g, -.08); if (i !== 2) still(box(2.5, 2.5, 2.5), M.wood, 6.7, -3.05, z + 1.6, g, .3);
+    for (const x of [1.6, 3.2]) if (i > 1) { still(new T.CylinderGeometry(.78, .78, 3.4, 20), M.drum, x, -5.3, z + 1.1, g); for (const y of [-6.3, -5.3, -4.3]) still(new T.CylinderGeometry(.83, .83, .12, 20), M.dark, x, y, z + 1.1, g); }
+    still(new T.CylinderGeometry(.16, .16, W, 10), M.steel, 0, 5.7, z + .4, g).rotation.set(0, 0, Math.PI / 2); still(new T.CylinderGeometry(.1, .1, W, 10), M.dark, 0, 5.2, z + .3, g).rotation.set(0, 0, Math.PI / 2); // pipes
+    still(box(.35, H, 1.5), M.steel, -13.2, 0, z + .8, g); still(box(1.5, H, .35), M.steel, -13.2, 0, z + .8, g); still(box(1.7, 1.6, 1.7), M.stripes, -13.1, -6.2, z + .9, g); // corner post
   }
-  wall(W, W, f, [0, -H / 2, 0], [-Math.PI / 2, 0, 0]); wall(W, W, up, [0, H / 2, 0], [Math.PI / 2, 0, 0]);
-  const box = (x, y, z, w, h, d, c) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshLambertMaterial(c.isTexture ? { map: c } : { color: c })); m.position.set(x, y, z); scene.add(m); };
-  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(x * 12.4, 0, z * 12.4, 1.6, H, 1.6, '#2a3437');
-  for (const i of [-1, 1]) for (const k of [-1, 0, 1]) { box(i * 13.7, -5.2, k * 3.6, .6, 3.6, 3.5, wood); box(k * 3.6, -5.2, i * 13.7, 3.5, 3.6, .6, wood); }
-  // a helmeted head; the red sphere is exactly the hit area
-  const head = new T.Group(), skin = new T.MeshStandardMaterial({ color: '#ff2a1c', emissive: '#5a0a04', roughness: .55 }), dark = new T.MeshStandardMaterial({ color: '#131517', roughness: .3 });
-  head.add(new T.Mesh(new T.SphereGeometry(1, 40, 28), skin));
-  const visor = new T.Mesh(new T.SphereGeometry(1.015, 32, 12, Math.PI * .2, Math.PI * .6, Math.PI * .36, Math.PI * .17), dark); head.add(visor);
-  scene.add(head); gl = { r, scene, cam, head, skin };
+  for (const x of [-7, 7]) { still(box(.6, .9, W), M.steel, x, 6.6, 0); for (const z of [-7, 7]) { still(box(1, .3, 3.4), M.dark, x, 6.05, z); still(box(.7, .08, 3), M.glow, x, 5.88, z); const l = new T.PointLight('#ffe2bd', 130, 26, 1.8); l.position.set(x, 4.9, z); scene.add(l); } }
+  scene.add(new T.HemisphereLight('#c9dde2', '#4a4c48', 1.25)); scene.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; }); // nothing in the room moves
+  // The target: a helmet, goggles and straps drawn on one ball. The ball is exactly the hit area, so nothing sticks out of it.
+  const face = paint(1024, 512, (g, w, h) => {
+    const x = w * .25; g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.fillStyle = '#b9aaa8'; g.fillRect(0, 0, w, h * .36); g.fillStyle = '#4c3b3a'; g.fillRect(0, h * .35, w, 11); // helmet and rim
+    g.fillStyle = '#8f8482'; for (const a of [-130, 0, 130]) g.fillRect(x + a - 9, 0, 18, h * .35); g.fillStyle = '#4c3b3a'; for (const a of [-205, 205]) { g.fillRect(x + a - 9, h * .36, 18, h * .4); g.beginPath(); g.ellipse(x + a, h * .52, 34, 46, 0, 0, 7); g.fill(); } // straps and ear cups
+    g.fillStyle = '#15191a'; g.beginPath(); g.roundRect(x - 142, h * .4, 284, 92, 34); g.fill(); const k = g.createLinearGradient(0, h * .4, 0, h * .4 + 92); k.addColorStop(0, '#5f7f8c'); k.addColorStop(.5, '#1d2a30'); k.addColorStop(1, '#0c1214'); g.fillStyle = k; for (const a of [-128, 8]) { g.beginPath(); g.roundRect(x + a, h * .4 + 12, 120, 66, 24); g.fill(); }
+    g.strokeStyle = '#6b4a47'; g.lineWidth = 6; for (const y of [.68, .72, .76]) { g.beginPath(); g.moveTo(x - 46, h * y); g.lineTo(x + 46, h * y); g.stroke(); } // mask vents
+  });
+  const head = new T.Group(), skin = new T.MeshStandardMaterial({ map: face, color: '#ff2a1c', emissive: '#ff2a1c', emissiveMap: face, emissiveIntensity: .32, roughness: .5 }), ball = new T.Mesh(new T.SphereGeometry(1, 48, 32), skin);
+  head.add(ball); scene.add(head); gl = { r, scene, cam, head, skin };
 }
 const D = Math.PI / 180;
 function render() {
@@ -310,7 +335,7 @@ function render() {
   const t = sim.target; head.visible = !!t;
   if (t) {
     const d = 9, p = t.pitch * D, y = t.yaw * D; head.position.set(Math.sin(y) * Math.cos(p) * d, Math.sin(p) * d, -Math.cos(y) * Math.cos(p) * d);
-    head.scale.setScalar(d * Math.sin(t.r * D)); head.lookAt(0, 0, 0); skin.color.set((t.track || t.spray) && sim.onHead ? '#ffe45c' : '#ff2a1c');
+    head.scale.setScalar(d * Math.sin(t.r * D)); head.lookAt(0, 0, 0); const c = (t.track || t.spray) && sim.onHead ? '#ffe45c' : '#ff2a1c'; skin.color.set(c); skin.emissive.set(c);
   }
   $('game').classList.toggle('scoped', ph === 'ads25'); r.render(scene, cam);
 }

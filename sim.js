@@ -15,9 +15,13 @@ export const PHASES = {
   ads25: { title: 'ADS 2.5x', how: 'The same through a 2.5x scope, without the spray.', mags: [1.6, 2.8, 4.2], far: 3.5, warm: 2.8, r: .5, track: { time: 5, speed: 5.5, r: .8 } }
 };
 
-// Spray: a made-up automatic rifle, not a real Siege gun. Ubisoft says recoil comes in stages but gives no figures,
-// so these are guesses: a first kick, a steady climb, then more sideways pull. Degrees per shot; the pull changes every time so it can't be learned.
-export const GUN = { gap: .075, time: 2.2, first: 1.1, climb: .36, side: .1, late: .24, after: 12, r: 1.3 };
+// Spray: a fast automatic rifle, read from three full magazines in one real recording. climb holds [shot, degrees up, degrees right] so far;
+// shots in between are evenly spaced. Real sprays differ a little every time, so each shot does here too.
+export const GUN = { gap: 1.53 / 26, time: 1.53, r: 1.3, climb: [[0, 0, 0], [5, 5, -.2], [10, 9, 1], [15, 14, 2], [20, 18, 3], [26, 22, 4]] };
+export function kick(shot) { // how far one shot moves the view: [up, right] in degrees
+  const c = GUN.climb, i = Math.max(1, c.findIndex(p => p[0] >= shot)), a = c[i], b = c[i - 1]; if (shot > c.at(-1)[0]) return [0, 0];
+  return [(a[1] - b[1]) / (a[0] - b[0]), (a[2] - b[2]) / (a[0] - b[0])];
+}
 
 function mirrored(list, r) { // each value played twice, second half reversed: cancels warm-up effects
   const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
@@ -178,7 +182,7 @@ export class Sim {
   score(y, kind, over = null) { this.obs[this.phase].push({ speed: this.block.value, y, kind, over }); }
   startSpray() {
     const c = this.cam; this.target = { yaw: c.yaw + (this.r() - .5) * 3, pitch: clamp(c.pitch + (this.r() - .5) * 3, -25, 25), r: GUN.r, spray: true, born: this.time };
-    this.sp = { wait: 4, left: GUN.time, clock: 0, shot: 0, up: 0, side: 0, pull: this.r() < .5 ? -1 : 1, sum: 0 };
+    this.sp = { wait: 4, left: GUN.time, clock: 0, shot: 0, up: 0, side: 0, sum: 0 };
     if (this.phase === 'v') { const h = this.slider('h'), z = this.scale.ads('ads1', h, this.current.ads1) / this.scale.hip(h); this.speed = { h: this.scale.hip(h) * z, v: this.value * z }; } // the vertical value being tested, through a 1x sight
     this.on('spray');
   }
@@ -187,8 +191,8 @@ export class Sim {
     if (!q.on) { q.wait -= dt; if (firing && err <= t.r * 2) q.on = true; else { if (q.wait <= 0) { this.done++; this.nextBlock(); } return; } } // never fired: nothing to score
     q.left -= dt; if (firing) q.clock += dt;
     while (q.clock > 0) {
-      q.clock -= GUN.gap; q.shot++; if (this.r() < .22) q.pull *= -1; this.on('shot');
-      q.up += (q.shot === 1 ? GUN.first : GUN.climb) * (.85 + this.r() * .3); q.side += q.pull * (q.shot > GUN.after ? GUN.late : GUN.side) * (.6 + this.r() * .8);
+      q.clock -= GUN.gap; q.shot++; this.on('shot');
+      const [up, side] = kick(q.shot); q.up += up * (.85 + this.r() * .3); q.side += side + (this.r() - .5) * .2;
     }
     const k = Math.min(1, dt / .05); c.pitch = clamp(c.pitch + q.up * k, -80, 80); c.yaw += q.side * k; q.up -= q.up * k; q.side -= q.side * k;
     if (firing) q.sum += Math.exp(-((err / t.r) ** 2) / 2) * dt;
